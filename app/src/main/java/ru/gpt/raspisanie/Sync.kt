@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -29,9 +30,9 @@ object Sync {
 
     // Загрузка с экрана не должна обрываться, если свернуть приложение
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    fun start(context: Context, manual: Boolean = false) {
+    fun start(context: Context, manual: Boolean = false): Job {
         val app = context.applicationContext
-        scope.launch { run(app, manual) }
+        return scope.launch { run(app, manual) }
     }
     fun startWeek(context: Context, monday: LocalDate) {
         val app = context.applicationContext
@@ -40,28 +41,37 @@ object Sync {
 
     fun schedule(context: Context) {
         val minutes = Store.get(context).interval.toLong()
-        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(true)
             .build()
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES).setConstraints(constraints).build()
         WorkManager.getInstance(context)
             .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
-    /** Полная проверка: прошлое один раз, сегодня и 14 дней вперёд заново. */
-    suspend fun run(context: Context, manual: Boolean = false) = locked(context) { store ->
+    /**
+     * Обычная проверка смотрит только ближайшие 4 дня (мало трафика и батареи).
+     * Полная (14 дней и прошлая неделя) идёт раз в час или по кнопке.
+     */
+    suspend fun run(context: Context, manual: Boolean = false, pauseMinutes: Int = 5) = locked(context) { store ->
         val now = System.currentTimeMillis()
-        val pause = if (manual) 30_000L else 19 * 60_000L
+        val pause = if (manual) 30_000L else pauseMinutes * 60_000L
         if (now - store.lastAttempt in 0 until pause) return@locked
         store.lastAttempt = now
 
+        val full = manual || !store.initialized || now - store.lastFull !in 0 until 60 * 60_000L
         val today = LocalDate.now()
-        val past = generateSequence(monday(today).minusWeeks(1)) { it.plusDays(1) }.takeWhile { it < today }
-            .filter { needsPast(store, it) }
-        val ahead = (0L..14L).asSequence().map { today.plusDays(it) }
-        val dates = (past + ahead).filter { it.dayOfWeek != DayOfWeek.SUNDAY }.toList()
-        val notify = store.initialized
-        if (load(context, store, dates, notify)) {
-            store.initialized = true
+        val past = if (!full) emptyList() else
+            generateSequence(monday(today).minusWeeks(1)) { it.plusDays(1) }.takeWhile { it < today }
+                .filter { needsPast(store, it) }.toList()
+        val ahead = (0L..(if (full) 14L else 3L)).map { today.plusDays(it) }
+        val dates = (past + ahead).filter { it.dayOfWeek != DayOfWeek.SUNDAY }
+        if (load(context, store, dates, store.initialized)) {
+            if (full) {
+                store.initialized = true
+                store.lastFull = System.currentTimeMillis()
+            }
             store.lastSync = System.currentTimeMillis()
         }
     }
@@ -151,7 +161,18 @@ object Sync {
             // Непросмотренный новый день остаётся новым
             day = day.copy(mark = if (old?.mark == Mark.NEW) Mark.NEW else event)
         }
-        store.put(date, day)
+        val differs = old != null && old.pairs != pairs
+        val changed = when {
+            event == Mark.CHANGED && old != null -> {
+                val numbers = (old.pairs + pairs).map { it.number }.toSet().filter { n ->
+                    old.pairs.find { it.number == n }?.lessons.orEmpty() != pairs.find { it.number == n }?.lessons.orEmpty()
+                }.toSet()
+                if (old.mark != Mark.NONE) old.changed + numbers else numbers
+            }
+            differs -> emptySet()
+            else -> old?.changed ?: emptySet()
+        }
+        store.put(date, day.copy(changed = changed))
         if (event != Mark.NONE) Notes.show(context, date, day.mark, silent = false)
     }
 
@@ -166,7 +187,8 @@ object Sync {
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Sync.run(applicationContext)
+        val night = java.time.LocalTime.now().hour.let { it >= 23 || it < 6 }
+        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = 10)
         return Result.success()
     }
 }

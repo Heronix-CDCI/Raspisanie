@@ -9,7 +9,7 @@ import java.time.LocalDate
 
 enum class Mark { NONE, NEW, CHANGED }
 
-data class Day(val pairs: List<Para>, val mark: Mark, val fetched: LocalDate) {
+data class Day(val pairs: List<Para>, val mark: Mark, val fetched: LocalDate, val changed: Set<Int> = emptySet()) {
     val published get() = pairs.any { it.lessons.isNotEmpty() }
     val count get() = pairs.count { it.lessons.isNotEmpty() }
 }
@@ -32,7 +32,7 @@ class Store private constructor(context: Context) {
             edit {
                 if (g?.id != old?.id) {
                     p.all.keys.filter { it.startsWith("day:") }.forEach { remove(it) }
-                    remove("initialized"); remove("lastSync"); remove("lastAttempt"); remove("error")
+                    remove("initialized"); remove("lastFull"); remove("lastSync"); remove("lastAttempt"); remove("error")
                 }
                 putString("groupId", g?.id); putString("groupName", g?.name)
             }
@@ -42,11 +42,23 @@ class Store private constructor(context: Context) {
         get() = p.getBoolean("notify", true)
         set(v) = edit { putBoolean("notify", v) }
     var interval: Int
-        get() = p.getInt("interval", 30)
+        get() = p.getInt("interval", 15).let { if (it == 20) 15 else it }
         set(v) = edit { putInt("interval", v) }
     var theme: Int // 0 системная, 1 светлая, 2 тёмная
         get() = p.getInt("theme", 0)
         set(v) = edit { putInt("theme", v) }
+    var style: Int // 0 новый, 1 классический
+        get() = p.getInt("style", 0)
+        set(v) = edit { putInt("style", v) }
+    var nightPause: Boolean
+        get() = p.getBoolean("nightPause", true)
+        set(v) = edit { putBoolean("nightPause", v) }
+    var bells: String
+        get() = p.getString("bells", "") ?: ""
+        set(v) = edit { putString("bells", v) }
+    var lastFull: Long
+        get() = p.getLong("lastFull", 0)
+        set(v) = edit { putLong("lastFull", v) }
     var initialized: Boolean
         get() = p.getBoolean("initialized", false)
         set(v) = edit { putBoolean("initialized", v) }
@@ -69,12 +81,15 @@ class Store private constructor(context: Context) {
     fun day(date: LocalDate): Day? = p.getString("day:$date", null)?.let { raw ->
         runCatching {
             val o = JSONObject(raw)
-            Day(pairsFrom(o.getJSONArray("pairs")), Mark.valueOf(o.getString("mark")), LocalDate.parse(o.getString("fetched")))
+            val changed = o.optJSONArray("changed")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }
+            Day(pairsFrom(o.getJSONArray("pairs")), Mark.valueOf(o.getString("mark")), LocalDate.parse(o.getString("fetched")),
+                changed ?: emptySet())
         }.getOrNull()
     }
 
     fun put(date: LocalDate, day: Day) = edit {
         val o = JSONObject().put("pairs", json(day.pairs)).put("mark", day.mark.name).put("fetched", day.fetched.toString())
+            .put("changed", JSONArray(day.changed.toList()))
         putString("day:$date", o.toString())
     }
 

@@ -123,6 +123,8 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
     val notify = remember(version) { store.notify }
     val interval = remember(version) { store.interval }
     val theme = remember(version) { store.theme }
+    val style = remember(version) { store.style }
+    val night = remember(version) { store.nightPause }
     val error = remember(version) { store.error }
     val last = remember(version) { store.lastSync }
 
@@ -144,9 +146,15 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
                 OutlinedButton(onClick = { openSettings() }) { Text("Разрешить в настройках телефона") }
             }
             Text("Как часто проверять сайт")
-            Choice(listOf(20 to "20 мин", 30 to "30 мин", 60 to "1 час"), interval) {
+            Choice(listOf(15 to "15 мин", 30 to "30 мин", 60 to "1 час"), interval) {
                 store.interval = it
                 Sync.schedule(context)
+            }
+            Text("Чаще 15 минут Android не разрешает. Когда открываете приложение, оно проверяет сайт сразу.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Не проверять ночью (23:00–6:00)", Modifier.weight(1f))
+                Switch(checked = night, onCheckedChange = { store.nightPause = it })
             }
             OutlinedButton(onClick = {
                 askPermission()
@@ -155,6 +163,17 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Text("Если уведомления опаздывают, в настройках приложения разрешите ему работу в фоне (раздел «Батарея»).",
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { openSettings() }) { Text("Открыть настройки приложения") }
+        }
+        Section("Интерфейс") {
+            Choice(listOf(0 to "Новый", 1 to "Классический"), style) { store.style = it }
+        }
+        Section("Звонки") {
+            Text("Впишите время пар, по строке на пару. Тогда в расписании появится время и отсчёт до конца пары.",
+                style = MaterialTheme.typography.bodySmall)
+            var bells by remember { mutableStateOf(store.bells) }
+            OutlinedTextField(bells, { bells = it; store.bells = it }, Modifier.fillMaxWidth(), minLines = 4,
+                placeholder = { Text("08:30-10:00\n10:10-11:40") })
+            Text("Распознано пар: ${Bells.parse(bells).size}", style = MaterialTheme.typography.bodySmall)
         }
         Section("Тема") {
             Choice(listOf(0 to "Системная", 1 to "Светлая", 2 to "Тёмная"), theme) { store.theme = it }
@@ -166,6 +185,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             val time = if (last == 0L) "ещё не было"
             else android.text.format.DateFormat.format("dd.MM HH:mm", last).toString()
             Text("Последняя успешная проверка: $time")
+            Text("Потяните расписание вниз, чтобы проверить прямо с главного экрана.", style = MaterialTheme.typography.bodySmall)
         }
         Section("Диагностика") {
             Text(error.ifEmpty { "Ошибок нет" })

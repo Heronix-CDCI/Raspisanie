@@ -1,23 +1,32 @@
 package ru.gpt.raspisanie
 
-import androidx.compose.animation.Crossfade
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -31,14 +40,28 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import kotlin.math.min
 
 private fun today() = LocalDate.now()
 
 // В воскресенье открываем следующий понедельник: полоса дней идёт Пн-Сб
 private fun startDay() = today().let { if (it.dayOfWeek == DayOfWeek.SUNDAY) it.plusDays(1) else it }
+
+// Листание свайпом: одна страница на день, воскресенья пропускаются
+private const val PAGES = 6000
+private const val CENTER = 3000
+
+private fun dateOf(base: LocalDate, page: Int): LocalDate =
+    base.plusWeeks(Math.floorDiv(page - CENTER, 6).toLong()).plusDays(Math.floorMod(page - CENTER, 6).toLong())
+
+private fun pageOf(base: LocalDate, date: LocalDate): Int =
+    (CENTER + ChronoUnit.WEEKS.between(base, monday(date)) * 6 + min(date.dayOfWeek.value - 1, 5)).toInt()
+        .coerceIn(0, PAGES - 1)
 
 private fun pairsWord(n: Int) = when {
     n % 10 == 1 && n % 100 != 11 -> "пара"
@@ -69,65 +92,114 @@ private fun isResumed(): Boolean {
     return resumed
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val store = remember { Store.get(context) }
     val version by store.version.collectAsState()
     val busy by Sync.busy.collectAsState()
-    var epoch by rememberSaveable { mutableStateOf(startDay().toEpochDay()) }
-    val selected = LocalDate.ofEpochDay(epoch)
+    val scope = rememberCoroutineScope()
+    val baseDay = rememberSaveable { monday(startDay()).toEpochDay() }
+    val base = LocalDate.ofEpochDay(baseDay)
+    val pager = rememberPagerState(initialPage = pageOf(base, startDay())) { PAGES }
+    val selected = dateOf(base, pager.currentPage)
     val start = monday(selected)
     val group = remember(version) { store.group }
-    val day = remember(version, epoch) { store.day(selected) }
+    val classic = remember(version) { store.style == 1 }
+    val bells = remember(version) { Bells.parse(store.bells) }
+    val day = remember(version, selected) { store.day(selected) }
+    val settled = dateOf(base, pager.settledPage)
+    val settledMark = remember(version, settled) { store.day(settled)?.mark }
     val visible = isResumed()
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    fun go(date: LocalDate, smooth: Boolean = true) {
+        scope.launch {
+            val page = pageOf(base, date)
+            if (smooth) pager.animateScrollToPage(page) else pager.scrollToPage(page)
+        }
+    }
 
     LaunchedEffect(requested) {
         if (requested != null) {
-            epoch = requested.toEpochDay()
+            pager.scrollToPage(pageOf(base, requested))
             onRequestedShown()
+        }
+    }
+    LaunchedEffect(visible) {
+        while (visible) {
+            now = LocalDateTime.now()
+            delay(20_000)
         }
     }
     LaunchedEffect(visible, group?.id) { if (visible) Sync.start(context) }
     LaunchedEffect(start, group?.id) { Sync.startWeek(context, start) }
-    LaunchedEffect(visible, epoch, day?.mark, requested) {
-        if (visible && requested == null && day != null && day.mark != Mark.NONE) {
+    LaunchedEffect(visible, settled, settledMark, requested) {
+        if (visible && requested == null && settledMark != null && settledMark != Mark.NONE) {
             delay(1500) // чтобы успеть увидеть метку
-            Sync.seen(context, selected)
+            Sync.seen(context, settled)
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onGroup).padding(8.dp)) {
-                Text(group?.name ?: "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("нажмите, чтобы сменить группу", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxSize().padding(horizontal = if (classic) 12.dp else 16.dp)) {
+        if (classic) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onGroup).padding(8.dp)) {
+                    Text(group?.name ?: "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("нажмите, чтобы сменить группу", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
             }
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
+        } else {
+            NewHeader(group?.name ?: "", busy, onGroup, onSettings)
         }
 
         // Крупный системный шрифт не должен ломать узкую полосу дней
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, min(density.fontScale, 1.1f))) {
-            Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
-                Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { epoch = selected.minusWeeks(1).toEpochDay() }
-                for (i in 0L..5L) {
-                    val date = start.plusDays(i)
-                    val item = remember(version, date) { store.day(date) }
-                    DayChip(date, item, date == selected, Modifier.weight(1f)) { epoch = date.toEpochDay() }
+            if (classic) {
+                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
+                    for (i in 0L..5L) {
+                        val date = start.plusDays(i)
+                        val item = remember(version, date) { store.day(date) }
+                        DayChip(date, item, date == selected, Modifier.weight(1f)) { go(date) }
+                    }
+                    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
-                Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { epoch = selected.plusWeeks(1).toEpochDay() }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(68.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
+                    for (i in 0L..5L) {
+                        val date = start.plusDays(i)
+                        val item = remember(version, date) { store.day(date) }
+                        NewDayChip(date, item, date == selected, Modifier.weight(1f)) { go(date) }
+                    }
+                    Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
+                }
             }
         }
 
         Row(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(selected.text("d MMMM"), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text(selected.text("EEEE").replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(selected.text("d MMMM"),
+                    style = if (classic) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold)
+                val name = selected.text("EEEE").replaceFirstChar { it.uppercase() }
+                val summary = if (!classic && day?.published == true) " · ${day.count} ${pairsWord(day.count)}" else ""
+                Text(name + summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (day != null && day.mark != Mark.NONE) Badge(day.mark)
+            if (selected != startDay()) TextButton(onClick = { go(startDay(), false) }) { Text("Сегодня") }
+            if (day?.published == true) {
+                IconButton(onClick = { share(context, group?.name ?: "", selected, day, bells) }) {
+                    Icon(Icons.Filled.Share, "Поделиться")
+                }
+            }
         }
 
         val error = remember(version) { store.error }
@@ -136,15 +208,51 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 modifier = Modifier.fillMaxWidth().clickable { Sync.start(context, manual = true) }.padding(4.dp))
         }
 
-        Crossfade(selected to day, Modifier.weight(1f).padding(bottom = 12.dp), label = "day") { (date, value) ->
-            when {
-                value == null -> Message(if (busy) "Загружаем…" else "Ещё не загружено")
-                value.published -> Pairs(value.pairs)
-                weekend(date) || date < today() -> Message("Выходной")
-                else -> Message("Расписание скоро поставят")
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    Sync.start(context, manual = true).join()
+                    delay(300)
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.weight(1f),
+        ) {
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp) { page ->
+                val date = dateOf(base, page)
+                val value = remember(version, date) { store.day(date) }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val height = maxHeight
+                    // Прокрутка нужна и для жеста "потянуть вниз"
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        val full = Modifier.fillMaxWidth().height(height).padding(bottom = 12.dp)
+                        when {
+                            value == null -> Box(full) { Message(if (busy) "Загружаем…" else "Ещё не загружено") }
+                            !value.published && (weekend(date) || date < today()) -> Box(full) { Message("Выходной") }
+                            !value.published -> Box(full) { Message("Расписание скоро поставят") }
+                            classic -> Box(full) { Pairs(value.pairs) }
+                            else -> NewPairs(date, value, bells, now)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private fun share(context: Context, group: String, date: LocalDate, day: Day, bells: Map<Int, Bell>) {
+    val lines = day.pairs.filter { it.lessons.isNotEmpty() }.joinToString("\n") { pair ->
+        val time = bells[pair.number]?.let { " (${it.label})" } ?: ""
+        "${pair.number}$time. " + pair.lessons.joinToString(" / ") { lesson ->
+            listOf(lesson.subject, if (lesson.room.isEmpty()) "" else "каб. ${lesson.room}", lesson.teacher)
+                .filter { it.isNotEmpty() }.joinToString(", ")
+        }
+    }
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, "$group, ${date.text("EEEE, d MMMM")}\n$lines")
+    context.startActivity(Intent.createChooser(send, "Поделиться расписанием"))
 }
 
 @Composable
@@ -159,9 +267,9 @@ private fun DayChip(date: LocalDate, day: Day?, selected: Boolean, modifier: Mod
     Surface(
         modifier = modifier.fillMaxHeight().padding(horizontal = 1.5.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) colors.primary else colors.surfaceContainer,
+        color = if (selected) colors.primary else if (isToday) todayFill() else colors.surfaceContainer,
         contentColor = if (selected) colors.onPrimary else colors.onSurface,
-        border = if (isToday) BorderStroke(2.dp, colors.primary) else null,
+        border = if (isToday) BorderStroke(if (isDark()) 2.5.dp else 2.dp, todayColor()) else null,
     ) {
         Column(Modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (isToday) Text("СЕГОДНЯ", fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
@@ -235,6 +343,126 @@ private fun LessonText(lesson: Lesson, compact: Boolean) {
         if (details.isNotEmpty()) {
             Text(details, style = if (compact) type.bodySmall else type.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun isDark() = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+@Composable
+private fun todayColor() = if (isDark()) Color(0xFFD5DAFF) else MaterialTheme.colorScheme.primary
+
+@Composable
+private fun todayFill() = if (isDark()) Color(0xFF2B3054) else MaterialTheme.colorScheme.surfaceContainer
+
+@Composable
+private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSettings: () -> Unit) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(onClick = onGroup, shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Text("$group  ▾", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.weight(1f))
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
+    }
+}
+
+/** Только день недели, число и точка: заполненная, если расписание есть. */
+@Composable
+private fun NewDayChip(date: LocalDate, day: Day?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val isToday = date == today()
+    val content = if (selected) colors.onPrimary else colors.onSurface
+    Column(
+        modifier.fillMaxHeight().padding(horizontal = 2.dp).clip(RoundedCornerShape(18.dp))
+            .background(if (selected) colors.primary else if (isToday) todayFill() else Color.Transparent)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(if (isToday) "СЕГОДНЯ" else date.text("EE").uppercase(), fontSize = if (isToday) 8.sp else 11.sp,
+            lineHeight = 13.sp, fontWeight = if (isToday) FontWeight.Black else FontWeight.Normal, maxLines = 1,
+            color = if (selected) content else if (isToday) todayColor() else colors.onSurfaceVariant)
+        Text(date.dayOfMonth.toString(), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = content)
+        val dot = when {
+            day != null && day.mark != Mark.NONE -> if (selected) content else colors.error
+            day?.published == true -> if (selected) content else colors.primary
+            else -> Color.Transparent
+        }
+        Box(Modifier.padding(top = 3.dp).size(if (day?.mark != null && day.mark != Mark.NONE) 8.dp else 5.dp).background(dot, CircleShape))
+    }
+}
+
+/** Каждая пара — отдельная карточка; пустые пары в конце не показываются. */
+@Composable
+private fun NewPairs(date: LocalDate, day: Day, bells: Map<Int, Bell>, now: LocalDateTime) {
+    val colors = MaterialTheme.colorScheme
+    val last = day.pairs.filter { it.lessons.isNotEmpty() }.maxOf { it.number }
+    val first = day.pairs.filter { it.lessons.isNotEmpty() }.minOf { it.number }
+    val isToday = date == now.toLocalDate()
+    val time = now.toLocalTime()
+    val next = day.pairs.firstOrNull { p -> p.lessons.isNotEmpty() && bells[p.number]?.start?.isAfter(time) == true }?.number
+
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (number in first..last) {
+            val lessons = day.pairs.find { it.number == number }?.lessons.orEmpty()
+            val bell = bells[number]
+            val changed = number in day.changed
+            val current = isToday && bell != null && time >= bell.start && time < bell.end
+            val past = isToday && bell != null && time >= bell.end
+            if (lessons.isEmpty()) {
+                Text("$number · Окно" + (bell?.let { "  ${it.label}" } ?: "") + (if (changed) "  · изменено" else ""),
+                    Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium)
+                continue
+            }
+            Surface(
+                Modifier.fillMaxWidth().alpha(if (past) 0.55f else 1f),
+                shape = RoundedCornerShape(20.dp),
+                color = if (current) colors.primaryContainer else colors.surfaceContainer,
+            ) {
+                Row(Modifier.padding(14.dp)) {
+                    Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(number.toString(), style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold, color = colors.primary)
+                        if (bell != null) {
+                            Text(bell.start.toString(), style = MaterialTheme.typography.labelMedium)
+                            Text(bell.end.toString(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val note = when {
+                            current -> "Идёт сейчас · ещё ${ChronoUnit.MINUTES.between(time, bell!!.end) + 1} мин"
+                            isToday && number == next && bell != null ->
+                                ChronoUnit.MINUTES.between(time, bell.start).let { if (it < 60) "Начнётся через ${it + 1} мин" else "" }
+                            else -> ""
+                        }
+                        if (note.isNotEmpty() || changed) {
+                            Text(listOf(note, if (changed) "Изменено" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                color = if (changed) colors.error else colors.primary)
+                        }
+                        lessons.forEach { lesson ->
+                            Column {
+                                Text(lesson.subject, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (lesson.room.isNotEmpty()) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = colors.surfaceVariant) {
+                                            Text(lesson.room, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text(lesson.teacher, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
