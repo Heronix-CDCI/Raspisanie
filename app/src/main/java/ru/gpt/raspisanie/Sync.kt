@@ -1,0 +1,172 @@
+package ru.gpt.raspisanie
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+
+fun monday(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value - 1).toLong())
+
+object Sync {
+    private val mutex = Mutex()
+    val busy = MutableStateFlow(false)
+
+    // Загрузка с экрана не должна обрываться, если свернуть приложение
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun start(context: Context, manual: Boolean = false) {
+        val app = context.applicationContext
+        scope.launch { run(app, manual) }
+    }
+    fun startWeek(context: Context, monday: LocalDate) {
+        val app = context.applicationContext
+        scope.launch { week(app, monday) }
+    }
+
+    fun schedule(context: Context) {
+        val minutes = Store.get(context).interval.toLong()
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
+    /** Полная проверка: прошлое один раз, сегодня и 14 дней вперёд заново. */
+    suspend fun run(context: Context, manual: Boolean = false) = locked(context) { store ->
+        val now = System.currentTimeMillis()
+        val pause = if (manual) 30_000L else 19 * 60_000L
+        if (now - store.lastAttempt in 0 until pause) return@locked
+        store.lastAttempt = now
+
+        val today = LocalDate.now()
+        val past = generateSequence(monday(today).minusWeeks(1)) { it.plusDays(1) }.takeWhile { it < today }
+            .filter { needsPast(store, it) }
+        val ahead = (0L..14L).asSequence().map { today.plusDays(it) }
+        val dates = (past + ahead).filter { it.dayOfWeek != DayOfWeek.SUNDAY }.toList()
+        val notify = store.initialized
+        if (load(context, store, dates, notify)) {
+            store.initialized = true
+            store.lastSync = System.currentTimeMillis()
+        }
+    }
+
+    /** Подгрузка недели, которую открыли стрелками. Без уведомлений. */
+    suspend fun week(context: Context, start: LocalDate) = locked(context) { store ->
+        val today = LocalDate.now()
+        val dates = (0L..5L).map { start.plusDays(it) }.filter {
+            if (it < today) needsPast(store, it) else store.day(it) == null
+        }
+        if (dates.isNotEmpty()) load(context, store, dates, false)
+    }
+
+    // Прошедший день не меняется: запрашиваем, только если не видели его в тот день или позже
+    private fun needsPast(store: Store, date: LocalDate) = store.day(date)?.let { it.fetched < date } ?: true
+
+    private suspend fun locked(context: Context, block: suspend (Store) -> Unit): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val store = Store.get(context)
+            if (store.group != null) {
+                busy.value = true
+                try {
+                    block(store)
+                } finally {
+                    busy.value = false
+                    Notes.repost(context)
+                    ScheduleWidget.update(context)
+                }
+            }
+        }
+    }
+
+    private suspend fun load(context: Context, store: Store, dates: List<LocalDate>, notify: Boolean): Boolean {
+        val group = store.group ?: return false
+        var probes = 3
+        try {
+            Site.page() // cookies
+            for (date in dates) {
+                delay(200)
+                var format = store.format ?: Site.formats.first()
+                var html = Site.day(group.id, date, format)
+                store.sample = "$date ($format)\n" + html.take(3000)
+                var pairs = Parser.day(html)
+                // Пока формат даты не подтверждён, пробуем запасные
+                if (store.format == null && pairs.isEmpty() && probes > 0) {
+                    probes--
+                    for (other in Site.formats.drop(1)) {
+                        delay(200)
+                        html = Site.day(group.id, date, other)
+                        val result = runCatching { Parser.day(html) }.getOrDefault(emptyList())
+                        if (result.isNotEmpty()) {
+                            pairs = result
+                            format = other
+                            break
+                        }
+                    }
+                }
+                if (store.group?.id != group.id) return false // группу успели сменить
+                if (pairs.isNotEmpty()) store.format = format
+                save(context, store, date, pairs, notify)
+            }
+            store.error = ""
+            return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            store.error = when (e) {
+                is ParseException -> e.message ?: "Ошибка разбора"
+                is java.net.UnknownHostException -> "Нет связи с сайтом. Проверьте интернет."
+                else -> "Не удалось загрузить: ${e.message ?: e.javaClass.simpleName}"
+            }
+            return false
+        }
+    }
+
+    private fun save(context: Context, store: Store, date: LocalDate, pairs: List<Para>, notify: Boolean) {
+        val old = store.day(date)
+        val today = LocalDate.now()
+        var day = Day(pairs, old?.mark ?: Mark.NONE, today)
+        val event = when {
+            !notify || date < today -> Mark.NONE
+            old?.published != true && day.published -> Mark.NEW
+            old?.published == true && old.pairs != pairs -> Mark.CHANGED
+            else -> Mark.NONE
+        }
+        if (event != Mark.NONE) {
+            // Непросмотренный новый день остаётся новым
+            day = day.copy(mark = if (old?.mark == Mark.NEW) Mark.NEW else event)
+        }
+        store.put(date, day)
+        if (event != Mark.NONE) Notes.show(context, date, day.mark, silent = false)
+    }
+
+    fun seen(context: Context, date: LocalDate) {
+        val store = Store.get(context)
+        val day = store.day(date) ?: return
+        if (day.mark == Mark.NONE) return
+        store.put(date, day.copy(mark = Mark.NONE))
+        Notes.cancel(context, date)
+    }
+}
+
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        Sync.run(applicationContext)
+        return Result.success()
+    }
+}

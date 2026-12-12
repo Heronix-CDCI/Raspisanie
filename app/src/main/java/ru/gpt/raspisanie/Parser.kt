@@ -1,0 +1,121 @@
+package ru.gpt.raspisanie
+
+// Разбор страниц сайта техникума. Здесь нет ничего Android-специфичного.
+
+data class Lesson(val subject: String, val room: String, val teacher: String)
+data class Para(val number: Int, val lessons: List<Lesson>)
+data class Group(val name: String, val id: String)
+
+class ParseException(message: String) : Exception(message)
+
+object Parser {
+    private val ci = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    private val selectRx = Regex("<select[^>]*>(.*?)</select>", ci)
+    private val optionRx = Regex("<option([^>]*)>([^<]*)", ci)
+    private val valueRx = Regex("value\\s*=\\s*[\"']?([^\"'>\\s]*)", ci)
+    private val groupNameRx = Regex("^[А-ЯЁ]{1,4}-\\d/\\d{2}.*")
+    private val pairRx = Regex("^(первая|вторая|третья|четв[её]ртая|пятая|шестая|седьмая|восьмая)(\\s+пара)?\\s*:?$", RegexOption.IGNORE_CASE)
+    private val pairWords = listOf("пер", "вто", "тре", "чет", "пят", "шес", "сед", "вос")
+    private const val TEACHER = "[А-ЯЁ][А-Яа-яЁё\\- ]*?\\s(?:[А-ЯЁ]\\.|\\.)\\s?(?:[А-ЯЁ]\\.|\\.)"
+    private val teacherRx = Regex("^$TEACHER$")
+    private val subjectAndTeacherRx = Regex("^(.*\\([^()]*\\))\\s*($TEACHER)$")
+    private val roomRx = Regex("\\(([^()]*)\\)\\s*$")
+    private val junk = setOf("закрыть", "×", "x", "просмотр", "нет данных")
+
+    fun decode(s: String) = s.replace("&nbsp;", " ").replace('\u00a0', ' ')
+        .replace("&quot;", "\"").replace("&laquo;", "«").replace("&raquo;", "»")
+        .replace("&ndash;", "–").replace("&mdash;", "—").replace("&#039;", "'").replace("&#39;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+    fun groups(html: String): List<Group> {
+        val lists = selectRx.findAll(html).map { select ->
+            optionRx.findAll(select.groupValues[1]).mapNotNull { o ->
+                val name = decode(o.groupValues[2]).trim()
+                val id = valueRx.find(o.groupValues[1])?.groupValues?.get(1) ?: name
+                if (name.any { it.isDigit() } && id.isNotBlank() && id != "0") Group(name, id) else null
+            }.toList()
+        }.toList()
+        val best = lists.maxByOrNull { list -> list.count { groupNameRx.matches(it.name) } }
+        if (best == null || best.none { groupNameRx.matches(it.name) }) {
+            throw ParseException("На странице сайта не найден список групп")
+        }
+        return best
+    }
+
+    fun lines(html: String): List<String> {
+        val text = html
+            .replace(Regex("<(script|style)[^>]*>.*?</\\1>", ci), " ")
+            .replace(Regex("<!--.*?-->", ci), " ")
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .replace(Regex("</?(b|strong|i|em|u|font|small|sup|sub)(\\s[^>]*)?>", ci), "")
+            .replace(Regex("<[^>]+>"), "\n")
+        val result = mutableListOf<String>()
+        for (raw in decode(text).split('\n')) {
+            val line = raw.replace(Regex(" {2,}"), " ").trim()
+            if (line.isEmpty()) continue
+            // Кабинет мог оказаться в отдельном теге: склеиваем, пока скобка не закрыта
+            val last = result.lastOrNull()
+            if (last != null && last.count { it == '(' } > last.count { it == ')' }) {
+                val space = if (last.endsWith("(") || line.startsWith(")")) "" else " "
+                result[result.lastIndex] = last + space + line
+            } else {
+                result.add(line)
+            }
+        }
+        return result
+    }
+
+    /** Пустой список: на этот день расписания нет. Номера пар без занятий сохраняются. */
+    fun day(html: String): List<Para> {
+        if (html.contains("<html", ignoreCase = true)) {
+            throw ParseException("Сайт вернул целую страницу вместо расписания")
+        }
+        val pairs = sortedMapOf<Int, MutableList<Lesson>>()
+        var current: MutableList<Lesson>? = null
+        var subject: String? = null
+
+        fun add(name: String, teacher: String) {
+            val room = roomRx.find(name)
+            val title = if (room != null) name.substring(0, room.range.first).trim() else name
+            current?.add(Lesson(title, room?.groupValues?.get(1)?.trim() ?: "", teacher))
+        }
+        fun flush() {
+            subject?.let { add(it, "") }
+            subject = null
+        }
+
+        val all = lines(html)
+        for (line in all) {
+            if (pairRx.matches(line)) {
+                flush()
+                val number = pairWords.indexOf(line.lowercase().take(3)) + 1
+                current = pairs.getOrPut(number) { mutableListOf() }
+                continue
+            }
+            val target = current ?: continue
+            if (line.lowercase() in junk || line.all { !it.isLetterOrDigit() }) continue
+            val both = subjectAndTeacherRx.find(line)
+            val pending = subject
+            when {
+                both != null -> {
+                    flush()
+                    add(both.groupValues[1], both.groupValues[2])
+                }
+                teacherRx.matches(line) -> when {
+                    pending != null -> { add(pending, line); subject = null }
+                    target.isNotEmpty() && target.last().teacher.isEmpty() ->
+                        target[target.lastIndex] = target.last().copy(teacher = line)
+                    else -> add(line.trimEnd('.', ' '), "")
+                }
+                line.startsWith("(") && line.endsWith(")") && pending != null -> subject = "$pending $line"
+                else -> { flush(); subject = line }
+            }
+        }
+        flush()
+        if (pairs.isEmpty() && all.none { it.contains("нет данных", ignoreCase = true) }) {
+            throw ParseException("Не удалось разобрать ответ сайта: возможно, изменился формат")
+        }
+        if (pairs.values.all { it.isEmpty() }) return emptyList()
+        return pairs.map { Para(it.key, it.value) }
+    }
+}

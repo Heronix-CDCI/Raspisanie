@@ -1,0 +1,102 @@
+package ru.gpt.raspisanie
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+enum class Mark { NONE, NEW, CHANGED }
+
+data class Day(val pairs: List<Para>, val mark: Mark, val fetched: LocalDate) {
+    val published get() = pairs.any { it.lessons.isNotEmpty() }
+    val count get() = pairs.count { it.lessons.isNotEmpty() }
+}
+
+class Store private constructor(context: Context) {
+    private val p: SharedPreferences = context.getSharedPreferences("data", Context.MODE_PRIVATE)
+
+    /** Растёт при каждом изменении, по нему обновляется экран. */
+    val version = MutableStateFlow(0)
+
+    private fun edit(block: SharedPreferences.Editor.() -> Unit) {
+        p.edit().apply(block).apply()
+        version.value++
+    }
+
+    var group: Group?
+        get() = p.getString("groupId", null)?.let { Group(p.getString("groupName", "") ?: "", it) }
+        set(g) {
+            val old = group
+            edit {
+                if (g?.id != old?.id) {
+                    p.all.keys.filter { it.startsWith("day:") }.forEach { remove(it) }
+                    remove("initialized"); remove("lastSync"); remove("lastAttempt"); remove("error")
+                }
+                putString("groupId", g?.id); putString("groupName", g?.name)
+            }
+        }
+
+    var notify: Boolean
+        get() = p.getBoolean("notify", true)
+        set(v) = edit { putBoolean("notify", v) }
+    var interval: Int
+        get() = p.getInt("interval", 30)
+        set(v) = edit { putInt("interval", v) }
+    var theme: Int // 0 системная, 1 светлая, 2 тёмная
+        get() = p.getInt("theme", 0)
+        set(v) = edit { putInt("theme", v) }
+    var initialized: Boolean
+        get() = p.getBoolean("initialized", false)
+        set(v) = edit { putBoolean("initialized", v) }
+    var lastSync: Long
+        get() = p.getLong("lastSync", 0)
+        set(v) = edit { putLong("lastSync", v) }
+    var lastAttempt: Long
+        get() = p.getLong("lastAttempt", 0)
+        set(v) = edit { putLong("lastAttempt", v) }
+    var error: String
+        get() = p.getString("error", "") ?: ""
+        set(v) = edit { putString("error", v) }
+    var sample: String // последний ответ сайта, для диагностики
+        get() = p.getString("sample", "") ?: ""
+        set(v) = edit { putString("sample", v) }
+    var format: String?
+        get() = p.getString("format", null)
+        set(v) = edit { putString("format", v) }
+
+    fun day(date: LocalDate): Day? = p.getString("day:$date", null)?.let { raw ->
+        runCatching {
+            val o = JSONObject(raw)
+            Day(pairsFrom(o.getJSONArray("pairs")), Mark.valueOf(o.getString("mark")), LocalDate.parse(o.getString("fetched")))
+        }.getOrNull()
+    }
+
+    fun put(date: LocalDate, day: Day) = edit {
+        val o = JSONObject().put("pairs", json(day.pairs)).put("mark", day.mark.name).put("fetched", day.fetched.toString())
+        putString("day:$date", o.toString())
+    }
+
+    private fun json(pairs: List<Para>) = JSONArray(pairs.map { pair ->
+        JSONObject().put("n", pair.number).put("l", JSONArray(pair.lessons.map {
+            JSONObject().put("s", it.subject).put("r", it.room).put("t", it.teacher)
+        }))
+    })
+
+    private fun pairsFrom(a: JSONArray) = (0 until a.length()).map { i ->
+        val o = a.getJSONObject(i)
+        val l = o.getJSONArray("l")
+        Para(o.getInt("n"), (0 until l.length()).map { j ->
+            val x = l.getJSONObject(j)
+            Lesson(x.getString("s"), x.getString("r"), x.getString("t"))
+        })
+    }
+
+    companion object {
+        @Volatile private var instance: Store? = null
+        fun get(context: Context) = instance ?: synchronized(this) {
+            instance ?: Store(context.applicationContext).also { instance = it }
+        }
+    }
+}
