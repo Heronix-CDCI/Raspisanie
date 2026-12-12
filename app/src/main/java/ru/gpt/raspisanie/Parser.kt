@@ -4,6 +4,11 @@ package ru.gpt.raspisanie
 
 data class Lesson(val subject: String, val room: String, val teacher: String)
 data class Para(val number: Int, val lessons: List<Lesson>)
+/** «Разговоры о важном» не считаются парой. */
+fun countedPairs(pairs: List<Para>) = pairs.count { pair ->
+    pair.lessons.any { lesson -> !lesson.subject.lowercase().let { "разговор" in it && "важн" in it } }
+}
+
 data class Group(val name: String, val id: String)
 
 class ParseException(message: String) : Exception(message)

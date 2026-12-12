@@ -11,7 +11,7 @@ enum class Mark { NONE, NEW, CHANGED }
 
 data class Day(val pairs: List<Para>, val mark: Mark, val fetched: LocalDate, val changed: Set<Int> = emptySet()) {
     val published get() = pairs.any { it.lessons.isNotEmpty() }
-    val count get() = pairs.count { it.lessons.isNotEmpty() }
+    val count get() = countedPairs(pairs)
 }
 
 class Store private constructor(context: Context) {
@@ -54,8 +54,24 @@ class Store private constructor(context: Context) {
         get() = p.getBoolean("nightPause", true)
         set(v) = edit { putBoolean("nightPause", v) }
     var bells: String
-        get() = p.getString("bells", "") ?: ""
+        get() = p.getString("bells", null) ?: "08:30-10:00\n10:20-11:50\n12:00-13:30\n13:40-15:10"
         set(v) = edit { putString("bells", v) }
+    var hue: Int // оттенок акцентного цвета, 0..359
+        get() = p.getInt("hue", 232)
+        set(v) = edit { putInt("hue", v) }
+    var wallpaperColors: Boolean
+        get() = p.getBoolean("wallpaper", false)
+        set(v) = edit { putBoolean("wallpaper", v) }
+    var black: Boolean
+        get() = p.getBoolean("black", false)
+        set(v) = edit { putBoolean("black", v) }
+
+    fun note(date: LocalDate, pair: Int): String = p.getString("note:${group?.id}:$date:$pair", "") ?: ""
+    fun setNote(date: LocalDate, pair: Int, text: String) = edit {
+        val key = "note:${group?.id}:$date:$pair"
+        if (text.isBlank()) remove(key) else putString(key, text.trim())
+    }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

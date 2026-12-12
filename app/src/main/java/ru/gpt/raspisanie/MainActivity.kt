@@ -71,7 +71,11 @@ class MainActivity : ComponentActivity() {
         val date by requested.collectAsState()
         LaunchedEffect(date) { if (date != null) screen = "home" }
 
-        AppTheme(dark) {
+        val hue = remember(version) { store.hue }
+        val wallpaper = remember(version) { store.wallpaperColors }
+        val black = remember(version) { store.black }
+
+        AppTheme(dark, hue, wallpaper, black) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.safeDrawingPadding()) {
                     BackHandler(screen != "home") { screen = "home" }

@@ -9,7 +9,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -163,6 +168,35 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Text("Если уведомления опаздывают, в настройках приложения разрешите ему работу в фоне (раздел «Батарея»).",
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { openSettings() }) { Text("Открыть настройки приложения") }
+        }
+        Section("Цвет") {
+            val hue = remember(version) { store.hue }
+            val wallpaper = remember(version) { store.wallpaperColors }
+            val black = remember(version) { store.black }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(232, 270, 325, 0, 28, 145, 185).forEach { value ->
+                    val chosen = !wallpaper && value == hue
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(accent(value))
+                            .border(if (chosen) 3.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.onSurface else accent(value), CircleShape)
+                            .clickable { store.wallpaperColors = false; store.hue = value }
+                    )
+                }
+            }
+            Text("Свой цвет: двигайте ползунок")
+            Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)
+                .background(Brush.horizontalGradient((0..360 step 30).map { accent(it) })))
+            Slider(value = hue.toFloat(), onValueChange = { store.wallpaperColors = false; store.hue = it.toInt() }, valueRange = 0f..359f)
+            if (Build.VERSION.SDK_INT >= 31) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Цвета как на обоях", Modifier.weight(1f))
+                    Switch(checked = wallpaper, onCheckedChange = { store.wallpaperColors = it })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Чёрный фон в тёмной теме", Modifier.weight(1f))
+                Switch(checked = black, onCheckedChange = { store.black = it })
+            }
         }
         Section("Интерфейс") {
             Choice(listOf(0 to "Новый", 1 to "Классический"), style) { store.style = it }

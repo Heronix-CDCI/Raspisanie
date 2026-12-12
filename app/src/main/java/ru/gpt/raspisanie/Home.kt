@@ -26,11 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,7 +174,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(68.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(76.dp), verticalAlignment = Alignment.CenterVertically) {
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
                     for (i in 0L..5L) {
                         val date = start.plusDays(i)
@@ -230,8 +232,9 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                         val full = Modifier.fillMaxWidth().height(height).padding(bottom = 12.dp)
                         when {
                             value == null -> Box(full) { Message(if (busy) "Загружаем…" else "Ещё не загружено") }
-                            !value.published && (weekend(date) || date < today()) -> Box(full) { Message("Выходной") }
-                            !value.published -> Box(full) { Message("Расписание скоро поставят") }
+                            !value.published && (weekend(date) || date < today()) ->
+                                Box(full) { EmptyDay("Выходной", date, bells) { go(it, false) } }
+                            !value.published -> Box(full) { EmptyDay("Расписание скоро поставят", date, bells) { go(it, false) } }
                             classic -> Box(full) { Pairs(value.pairs) }
                             else -> NewPairs(date, value, bells, now)
                         }
@@ -336,13 +339,24 @@ private fun Pairs(pairs: List<Para>) {
 private fun LessonText(lesson: Lesson, compact: Boolean) {
     val type = MaterialTheme.typography
     Column {
-        Text(lesson.subject, style = if (compact) type.bodyMedium else type.titleMedium, fontWeight = FontWeight.SemiBold,
-            maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-        val details = listOf(if (lesson.room.isEmpty()) "" else "каб. ${lesson.room}", lesson.teacher)
-            .filter { it.isNotEmpty() }.joinToString(" · ")
-        if (details.isNotEmpty()) {
-            Text(details, style = if (compact) type.bodySmall else type.bodyMedium, maxLines = 1,
+        SubjectLine(lesson, if (compact) type.bodyMedium else type.titleMedium, if (compact) 1 else 2)
+        if (lesson.teacher.isNotEmpty()) {
+            Text(lesson.teacher, style = if (compact) type.bodySmall else type.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SubjectLine(lesson: Lesson, style: TextStyle, maxLines: Int) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(lesson.subject, Modifier.weight(1f), style = style, fontWeight = FontWeight.SemiBold,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        if (lesson.room.isNotEmpty()) {
+            Surface(Modifier.padding(start = 8.dp), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Text(lesson.room, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
     }
 }
@@ -351,10 +365,12 @@ private fun LessonText(lesson: Lesson, compact: Boolean) {
 private fun isDark() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
 @Composable
-private fun todayColor() = if (isDark()) Color(0xFFD5DAFF) else MaterialTheme.colorScheme.primary
+private fun todayColor() = MaterialTheme.colorScheme.primary.let { if (isDark()) lerp(it, Color.White, 0.4f) else it }
 
 @Composable
-private fun todayFill() = if (isDark()) Color(0xFF2B3054) else MaterialTheme.colorScheme.surfaceContainer
+private fun todayFill() = MaterialTheme.colorScheme.let {
+    if (isDark()) lerp(it.surfaceContainer, it.primaryContainer, 0.45f) else it.surfaceContainer
+}
 
 @Composable
 private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSettings: () -> Unit) {
@@ -369,41 +385,72 @@ private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSetti
     }
 }
 
-/** Только день недели, число и точка: заполненная, если расписание есть. */
+/** День недели, число и количество пар. Красная точка: новое или изменённое. */
 @Composable
 private fun NewDayChip(date: LocalDate, day: Day?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val isToday = date == today()
     val content = if (selected) colors.onPrimary else colors.onSurface
-    Column(
+    val soft = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    Box(
         modifier.fillMaxHeight().padding(horizontal = 2.dp).clip(RoundedCornerShape(18.dp))
             .background(if (selected) colors.primary else if (isToday) todayFill() else Color.Transparent)
             .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Text(if (isToday) "СЕГОДНЯ" else date.text("EE").uppercase(), fontSize = if (isToday) 8.sp else 11.sp,
-            lineHeight = 13.sp, fontWeight = if (isToday) FontWeight.Black else FontWeight.Normal, maxLines = 1,
-            color = if (selected) content else if (isToday) todayColor() else colors.onSurfaceVariant)
-        Text(date.dayOfMonth.toString(), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = content)
-        val dot = when {
-            day != null && day.mark != Mark.NONE -> if (selected) content else colors.error
-            day?.published == true -> if (selected) content else colors.primary
-            else -> Color.Transparent
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(if (isToday) "СЕГОДНЯ" else date.text("EE").uppercase(), fontSize = if (isToday) 8.sp else 11.sp,
+                lineHeight = 13.sp, fontWeight = if (isToday) FontWeight.Black else FontWeight.Normal, maxLines = 1,
+                color = if (selected) content else if (isToday) todayColor() else soft)
+            Text(date.dayOfMonth.toString(), fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = content)
+            val label = when {
+                day == null -> "…"
+                day.published -> "${day.count} ${pairsWord(day.count)}"
+                weekend(date) || date < today() -> "выходной"
+                else -> "ждём"
+            }
+            Text(label, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, color = soft)
         }
-        Box(Modifier.padding(top = 3.dp).size(if (day?.mark != null && day.mark != Mark.NONE) 8.dp else 5.dp).background(dot, CircleShape))
+        if (day != null && day.mark != Mark.NONE) {
+            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp)
+                .background(if (selected) content else colors.error, CircleShape))
+        }
+    }
+}
+
+/** У одного предмета всегда один и тот же цвет полоски. */
+private fun subjectColor(subject: String, dark: Boolean) =
+    hsl(Math.floorMod(subject.lowercase().hashCode() * 47, 360), 0.65f, if (dark) 0.68f else 0.48f)
+
+@Composable
+private fun TimeColumn(number: Int, bell: Bell?, stripe: Color) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(50.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (bell != null) {
+            Text(bell.start.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Box(Modifier.weight(1f).padding(vertical = 4.dp).width(4.dp).heightIn(min = 14.dp).background(stripe, CircleShape))
+        if (bell != null) {
+            Text(bell.end.toString(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+        } else {
+            Text(number.toString(), style = MaterialTheme.typography.titleMedium, color = colors.primary)
+        }
     }
 }
 
 /** Каждая пара — отдельная карточка; пустые пары в конце не показываются. */
 @Composable
 private fun NewPairs(date: LocalDate, day: Day, bells: Map<Int, Bell>, now: LocalDateTime) {
+    val context = LocalContext.current
+    val store = remember { Store.get(context) }
+    val version by store.version.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val dark = isDark()
     val last = day.pairs.filter { it.lessons.isNotEmpty() }.maxOf { it.number }
     val first = day.pairs.filter { it.lessons.isNotEmpty() }.minOf { it.number }
     val isToday = date == now.toLocalDate()
     val time = now.toLocalTime()
     val next = day.pairs.firstOrNull { p -> p.lessons.isNotEmpty() && bells[p.number]?.start?.isAfter(time) == true }?.number
+    var editing by rememberSaveable { mutableStateOf(0) } // номер пары, к которой пишем заметку
 
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (number in first..last) {
@@ -413,55 +460,87 @@ private fun NewPairs(date: LocalDate, day: Day, bells: Map<Int, Bell>, now: Loca
             val current = isToday && bell != null && time >= bell.start && time < bell.end
             val past = isToday && bell != null && time >= bell.end
             if (lessons.isEmpty()) {
-                Text("$number · Окно" + (bell?.let { "  ${it.label}" } ?: "") + (if (changed) "  · изменено" else ""),
+                Text("$number пара · Окно" + (bell?.let { "  ${it.label}" } ?: "") + (if (changed) "  · изменено" else ""),
                     Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium)
                 continue
             }
+            val note = remember(version, date, number) { store.note(date, number) }
             Surface(
-                Modifier.fillMaxWidth().alpha(if (past) 0.55f else 1f),
+                onClick = { editing = number },
+                modifier = Modifier.fillMaxWidth().alpha(if (past) 0.55f else 1f),
                 shape = RoundedCornerShape(20.dp),
                 color = if (current) colors.primaryContainer else colors.surfaceContainer,
             ) {
-                Row(Modifier.padding(14.dp)) {
-                    Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(number.toString(), style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold, color = colors.primary)
-                        if (bell != null) {
-                            Text(bell.start.toString(), style = MaterialTheme.typography.labelMedium)
-                            Text(bell.end.toString(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                        }
-                    }
-                    Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val note = when {
-                            current -> "Идёт сейчас · ещё ${ChronoUnit.MINUTES.between(time, bell!!.end) + 1} мин"
+                Row(Modifier.height(IntrinsicSize.Min).padding(14.dp)) {
+                    TimeColumn(number, bell, subjectColor(lessons.first().subject, dark))
+                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val status = when {
+                            current -> "идёт, ещё ${ChronoUnit.MINUTES.between(time, bell!!.end) + 1} мин"
                             isToday && number == next && bell != null ->
-                                ChronoUnit.MINUTES.between(time, bell.start).let { if (it < 60) "Начнётся через ${it + 1} мин" else "" }
+                                ChronoUnit.MINUTES.between(time, bell.start).let { if (it < 60) "через ${it + 1} мин" else "" }
                             else -> ""
                         }
-                        if (note.isNotEmpty() || changed) {
-                            Text(listOf(note, if (changed) "Изменено" else "").filter { it.isNotEmpty() }.joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                                color = if (changed) colors.error else colors.primary)
-                        }
+                        Text(listOf("$number пара", status, if (changed) "изменено" else "").filter { it.isNotEmpty() }.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                            color = if (changed) colors.error else if (status.isNotEmpty()) colors.primary else colors.onSurfaceVariant)
                         lessons.forEach { lesson ->
                             Column {
-                                Text(lesson.subject, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (lesson.room.isNotEmpty()) {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = colors.surfaceVariant) {
-                                            Text(lesson.room, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                style = MaterialTheme.typography.labelLarge)
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                    }
+                                SubjectLine(lesson, MaterialTheme.typography.titleMedium, 3)
+                                if (lesson.teacher.isNotEmpty()) {
                                     Text(lesson.teacher, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                                 }
                             }
                         }
+                        if (current) {
+                            val total = ChronoUnit.SECONDS.between(bell!!.start, bell.end).coerceAtLeast(1)
+                            val done = ChronoUnit.SECONDS.between(bell.start, time).toFloat() / total
+                            LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth())
+                        }
+                        if (note.isNotEmpty()) {
+                            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = colors.surfaceVariant) {
+                                Text(note, Modifier.padding(10.dp), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
                 }
+            }
+        }
+        Text("Нажмите на пару, чтобы записать домашку", Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    }
+
+    if (editing > 0) {
+        val number = editing
+        var text by rememberSaveable(number) { mutableStateOf(store.note(date, number)) }
+        AlertDialog(
+            onDismissRequest = { editing = 0 },
+            title = { Text("Заметка к $number паре") },
+            text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3,
+                placeholder = { Text("Например: сделать лабораторную") }) },
+            confirmButton = { TextButton(onClick = { store.setNote(date, number, text); editing = 0 }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { editing = 0 }) { Text("Отмена") } },
+        )
+    }
+}
+
+/** Подсказка на пустом дне: когда учиться в следующий раз. */
+@Composable
+private fun EmptyDay(title: String, date: LocalDate, bells: Map<Int, Bell>, onOpen: (LocalDate) -> Unit) {
+    val context = LocalContext.current
+    val store = remember { Store.get(context) }
+    val version by store.version.collectAsState()
+    val next = remember(version, date) {
+        (1L..14L).map { date.plusDays(it) }.firstOrNull { store.day(it)?.published == true }
+    }
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (next != null && date >= today()) {
+            val start = store.day(next)?.pairs?.firstOrNull { it.lessons.isNotEmpty() }?.let { bells[it.number]?.start }
+            FilledTonalButton(onClick = { onOpen(next) }, modifier = Modifier.padding(top = 16.dp)) {
+                Text("Дальше: ${next.text("EEEE, d MMMM")}" + (start?.let { ", с $it" } ?: ""), textAlign = TextAlign.Center)
             }
         }
     }
