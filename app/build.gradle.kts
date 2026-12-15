@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // При каждом обновлении увеличивать оба значения
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
     // Постоянный ключ, если он есть. Без него APK подписывается временным (отладочным)
     signingConfigs {

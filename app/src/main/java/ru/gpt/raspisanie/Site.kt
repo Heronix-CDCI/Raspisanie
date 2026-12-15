@@ -26,7 +26,21 @@ object Site {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    /** Три попытки: на пробуждении телефона интернет и DNS часто появляются не сразу. */
     private fun request(body: String?): String {
+        var last: java.io.IOException? = null
+        repeat(3) { attempt ->
+            try {
+                return requestOnce(body)
+            } catch (e: java.io.IOException) {
+                last = e
+                if (attempt < 2) Thread.sleep(2000L * (attempt + 1))
+            }
+        }
+        throw last!!
+    }
+
+    private fun requestOnce(body: String?): String {
         val c = URL(PAGE).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15000

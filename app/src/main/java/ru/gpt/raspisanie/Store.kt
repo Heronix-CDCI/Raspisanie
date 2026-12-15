@@ -72,6 +72,16 @@ class Store private constructor(context: Context) {
         if (text.isBlank()) remove(key) else putString(key, text.trim())
     }
 
+    var bgLast: Long // последний запуск проверки системой в фоне
+        get() = p.getLong("bgLast", 0)
+        set(v) = edit { putLong("bgLast", v) }
+    var bgCount: Int
+        get() = p.getInt("bgCount", 0)
+        set(v) = edit { putInt("bgCount", v) }
+    var failStreak: Int
+        get() = p.getInt("failStreak", 0)
+        set(v) = edit { putInt("failStreak", v) }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

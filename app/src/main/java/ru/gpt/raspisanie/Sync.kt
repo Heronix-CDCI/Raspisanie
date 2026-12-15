@@ -43,7 +43,6 @@ object Sync {
         val minutes = Store.get(context).interval.toLong()
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true)
             .build()
         val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES).setConstraints(constraints).build()
         WorkManager.getInstance(context)
@@ -54,7 +53,7 @@ object Sync {
      * Обычная проверка смотрит только ближайшие 4 дня (мало трафика и батареи).
      * Полная (14 дней и прошлая неделя) идёт раз в час или по кнопке.
      */
-    suspend fun run(context: Context, manual: Boolean = false, pauseMinutes: Int = 5) = locked(context) { store ->
+    suspend fun run(context: Context, manual: Boolean = false, pauseMinutes: Int = 5, background: Boolean = false) = locked(context) { store ->
         val now = System.currentTimeMillis()
         val pause = if (manual) 30_000L else pauseMinutes * 60_000L
         if (now - store.lastAttempt in 0 until pause) return@locked
@@ -67,7 +66,7 @@ object Sync {
                 .filter { needsPast(store, it) }.toList()
         val ahead = (0L..(if (full) 14L else 3L)).map { today.plusDays(it) }
         val dates = (past + ahead).filter { it.dayOfWeek != DayOfWeek.SUNDAY }
-        if (load(context, store, dates, store.initialized)) {
+        if (load(context, store, dates, store.initialized, background)) {
             if (full) {
                 store.initialized = true
                 store.lastFull = System.currentTimeMillis()
@@ -104,7 +103,7 @@ object Sync {
         }
     }
 
-    private suspend fun load(context: Context, store: Store, dates: List<LocalDate>, notify: Boolean): Boolean {
+    private suspend fun load(context: Context, store: Store, dates: List<LocalDate>, notify: Boolean, background: Boolean = false): Boolean {
         val group = store.group ?: return false
         var probes = 3
         try {
@@ -134,10 +133,15 @@ object Sync {
                 save(context, store, date, pairs, notify)
             }
             store.error = ""
+            store.failStreak = 0
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            val network = e is java.io.IOException
+            store.failStreak++
+            // Одиночный сбой сети в фоне не показываем: телефон часто просыпается раньше, чем интернет
+            if (network && background && store.failStreak < 4) return false
             store.error = when (e) {
                 is ParseException -> e.message ?: "Ошибка разбора"
                 is java.net.UnknownHostException -> "Нет связи с сайтом. Проверьте интернет."
@@ -187,8 +191,9 @@ object Sync {
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        Store.get(applicationContext).let { it.bgLast = System.currentTimeMillis(); it.bgCount = it.bgCount + 1 }
         val night = java.time.LocalTime.now().hour.let { it >= 23 || it < 6 }
-        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = 10)
+        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = 10, background = true)
         return Result.success()
     }
 }

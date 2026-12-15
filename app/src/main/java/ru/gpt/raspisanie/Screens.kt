@@ -168,6 +168,11 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Text("Если уведомления опаздывают, в настройках приложения разрешите ему работу в фоне (раздел «Батарея»).",
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { openSettings() }) { Text("Открыть настройки приложения") }
+            OutlinedButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                }.onFailure { openSettings() }
+            }) { Text("Не ограничивать в фоне (рекомендуется)") }
         }
         Section("Цвет") {
             val hue = remember(version) { store.hue }
@@ -223,6 +228,9 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
         }
         Section("Диагностика") {
             Text(error.ifEmpty { "Ошибок нет" })
+            val bg = store.bgLast
+            Text("Фоновая проверка: " + if (bg == 0L) "ещё ни разу не запускалась системой"
+                else "последний раз ${android.text.format.DateFormat.format("dd.MM HH:mm", bg)}, всего ${store.bgCount}")
             OutlinedButton(onClick = {
                 val report = "Расписание ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}\n" +
                     "Ошибка: ${error.ifEmpty { "нет" }}\nОтвет сайта: ${store.sample}"
