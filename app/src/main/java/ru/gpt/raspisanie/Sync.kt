@@ -39,6 +39,25 @@ object Sync {
         scope.launch { week(app, monday) }
     }
 
+    fun startHistory(context: Context) {
+        val app = context.applicationContext
+        scope.launch { history(app) }
+    }
+
+    /** Один раз подгружает прошедшие 35 дней для статистики (прошлое не меняется). */
+    suspend fun history(context: Context) = locked(context) { store ->
+        val today = LocalDate.now()
+        val dates = (1L..35L).map { today.minusDays(it) }.filter { it.dayOfWeek != DayOfWeek.SUNDAY && needsPast(store, it) }
+        if (dates.isNotEmpty()) load(context, store, dates, false)
+    }
+
+    /** Если завтрашний учебный день уже опубликован, ищем только правки, и достаточно проверять реже. */
+    fun smartPause(store: Store): Int {
+        var next = LocalDate.now().plusDays(1)
+        if (next.dayOfWeek == DayOfWeek.SUNDAY) next = next.plusDays(1)
+        return if (store.day(next)?.published == true) 55 else 10
+    }
+
     fun schedule(context: Context) {
         val minutes = Store.get(context).interval.toLong()
         val constraints = Constraints.Builder()
@@ -192,8 +211,8 @@ object Sync {
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         Store.get(applicationContext).let { it.bgLast = System.currentTimeMillis(); it.bgCount = it.bgCount + 1 }
-        val night = java.time.LocalTime.now().hour.let { it >= 23 || it < 6 }
-        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = 10, background = true)
+        val night = java.time.LocalTime.now().hour < 6
+        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = Sync.smartPause(Store.get(applicationContext)), background = true)
         return Result.success()
     }
 }

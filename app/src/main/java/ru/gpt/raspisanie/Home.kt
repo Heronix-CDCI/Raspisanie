@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -96,7 +97,7 @@ private fun isResumed(): Boolean {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () -> Unit, onSettings: () -> Unit, onTeachers: () -> Unit, onStats: () -> Unit) {
     val context = LocalContext.current
     val store = remember { Store.get(context) }
     val version by store.version.collectAsState()
@@ -157,10 +158,10 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
+                MoreMenu(onSettings, onTeachers, onStats)
             }
         } else {
-            NewHeader(group?.name ?: "", busy, onGroup, onSettings)
+            NewHeader(group?.name ?: "", busy, onGroup, onSettings, onTeachers, onStats)
         }
 
         // Крупный системный шрифт не должен ломать узкую полосу дней
@@ -270,6 +271,19 @@ private fun share(context: Context, group: String, date: LocalDate, day: Day, be
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, "$group, ${date.text("EEEE, d MMMM")}\n$lines")
     context.startActivity(Intent.createChooser(send, "Поделиться расписанием"))
+}
+
+@Composable
+private fun MoreMenu(onSettings: () -> Unit, onTeachers: () -> Unit, onStats: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.Menu, "Меню") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Статистика") }, onClick = { open = false; onStats() })
+            DropdownMenuItem(text = { Text("Преподаватели") }, onClick = { open = false; onTeachers() })
+            DropdownMenuItem(text = { Text("Настройки") }, onClick = { open = false; onSettings() })
+        }
+    }
 }
 
 @Composable
@@ -387,7 +401,7 @@ private fun todayFill() = MaterialTheme.colorScheme.let {
 }
 
 @Composable
-private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSettings: () -> Unit) {
+private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSettings: () -> Unit, onTeachers: () -> Unit, onStats: () -> Unit) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(onClick = onGroup, shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
             Text("$group  ▾", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -395,7 +409,7 @@ private fun NewHeader(group: String, busy: Boolean, onGroup: () -> Unit, onSetti
         }
         Spacer(Modifier.weight(1f))
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
+        MoreMenu(onSettings, onTeachers, onStats)
     }
 }
 

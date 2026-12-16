@@ -92,6 +92,10 @@ class Store private constructor(context: Context) {
         get() = p.getLong("lastUpdateCheck", 0)
         set(v) = edit { putLong("lastUpdateCheck", v) }
 
+    var teacherVariant: Int
+        get() = p.getInt("teacherVariant", -1)
+        set(v) = edit { putInt("teacherVariant", v) }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

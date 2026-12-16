@@ -24,6 +24,27 @@ object Site {
         return request("id=${enc(groupId)}&date=${enc(day)}&modal2=true")
     }
 
+    // Какое поле сайт ждёт для преподавателя, мне неизвестно: пробуем по очереди, верный вариант запоминаем
+    private val teacherForms = listOf("teacher={id}", "id={id}&type=teacher", "id_teacher={id}", "prepod={id}", "id={id}")
+
+    fun teacherDay(id: String, name: String, date: LocalDate, store: Store): String {
+        val format = store.format ?: formats.first()
+        val day = date.format(DateTimeFormatter.ofPattern(format))
+        val surname = name.substringBefore(' ')
+        fun body(i: Int) = teacherForms[i].replace("{id}", enc(id)) + "&date=${enc(day)}&modal2=true"
+        page() // cookies
+        val known = store.teacherVariant
+        if (known >= 0) return request(body(known))
+        for (i in teacherForms.indices) {
+            val html = request(body(i))
+            if (html.contains(surname, ignoreCase = true)) {
+                store.teacherVariant = i
+                return html
+            }
+        }
+        throw ParseException("Не удалось узнать, как сайт отдаёт расписание преподавателя. Выберите день, когда у него есть пары.")
+    }
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** Три попытки: на пробуждении телефона интернет и DNS часто появляются не сразу. */

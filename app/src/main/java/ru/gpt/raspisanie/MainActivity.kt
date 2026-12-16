@@ -82,12 +82,16 @@ class MainActivity : ComponentActivity() {
                     when {
                         group == null -> GroupScreen(onDone = { screen = "home" }, onBack = null)
                         screen == "groups" -> GroupScreen(onDone = { screen = "home" }, onBack = { screen = "home" })
+                        screen == "teachers" -> TeacherScreen(onBack = { screen = "home" })
+                        screen == "stats" -> StatsScreen(onBack = { screen = "home" })
                         screen == "settings" -> SettingsScreen(onBack = { screen = "home" }, onGroup = { screen = "groups" })
                         else -> HomeScreen(
                             requested = date,
                             onRequestedShown = { requested.value = null },
                             onGroup = { screen = "groups" },
                             onSettings = { screen = "settings" },
+                            onTeachers = { screen = "teachers" },
+                            onStats = { screen = "stats" },
                         )
                     }
                 }

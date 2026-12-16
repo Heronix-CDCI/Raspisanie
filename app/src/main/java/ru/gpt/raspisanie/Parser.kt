@@ -9,6 +9,11 @@ fun countedPairs(pairs: List<Para>) = pairs.count { pair ->
     pair.lessons.any { lesson -> !lesson.subject.lowercase().let { "разговор" in it && "важн" in it } }
 }
 
+data class TeacherEntry(val subject: String, val room: String, val groups: List<String>)
+data class TeacherPair(val number: Int, val entries: List<TeacherEntry>)
+/** raw: очищенный текст ответа сайта, показывается, если разобрать структуру не удалось. */
+data class TeacherSchedule(val pairs: List<TeacherPair>, val raw: List<String>)
+
 data class Group(val name: String, val id: String)
 
 class ParseException(message: String) : Exception(message)
@@ -45,6 +50,47 @@ object Parser {
             throw ParseException("На странице сайта не найден список групп")
         }
         return best
+    }
+
+    private val teacherNameRx = Regex("^[А-ЯЁ][А-Яа-яЁё\\- ]+\\s(?:[А-ЯЁ]\\.|\\.)\\s?(?:[А-ЯЁ]\\.|\\.)$")
+    private val shortGroupRx = Regex("^\\d{2}-[А-ЯЁ]+$")
+
+    fun teachers(html: String): List<Group> {
+        val lists = selectRx.findAll(html).map { select ->
+            optionRx.findAll(select.groupValues[1]).mapNotNull { o ->
+                val name = decode(o.groupValues[2]).trim()
+                val id = valueRx.find(o.groupValues[1])?.groupValues?.get(1) ?: ""
+                if (id.isNotBlank() && id != "0" && teacherNameRx.matches(name) && !name.contains("практика", true)) Group(name, id) else null
+            }.toList()
+        }.toList()
+        val best = lists.maxByOrNull { it.size }
+        if (best == null || best.isEmpty()) throw ParseException("На странице сайта не найден список преподавателей")
+        return best
+    }
+
+    fun teacherDay(html: String): TeacherSchedule {
+        if (html.contains("<html", ignoreCase = true)) throw ParseException("Сайт вернул целую страницу вместо расписания")
+        val raw = lines(html).filter { it.lowercase() !in junk }
+        val pairs = sortedMapOf<Int, MutableList<TeacherEntry>>()
+        var current: MutableList<TeacherEntry>? = null
+        for (line in raw) {
+            if (pairRx.matches(line)) {
+                val n = pairWords.indexOf(line.lowercase().take(3)) + 1
+                current = pairs.getOrPut(n) { mutableListOf() }
+                continue
+            }
+            val list = current ?: continue
+            if (teacherRx.matches(line)) continue
+            val tokens = line.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tokens.isNotEmpty() && tokens.all { groupNameRx.matches(it) || shortGroupRx.matches(it) }) {
+                if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(groups = list.last().groups + tokens)
+                continue
+            }
+            val room = roomRx.find(line)
+            val title = if (room != null) line.substring(0, room.range.first).trim() else line
+            list.add(TeacherEntry(title, room?.groupValues?.get(1)?.trim() ?: "", emptyList()))
+        }
+        return TeacherSchedule(pairs.map { TeacherPair(it.key, it.value) }.filter { it.entries.isNotEmpty() }, raw)
     }
 
     fun lines(html: String): List<String> {

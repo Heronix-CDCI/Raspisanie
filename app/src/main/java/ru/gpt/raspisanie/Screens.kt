@@ -158,7 +158,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Text("Чаще 15 минут Android не разрешает. Когда открываете приложение, оно проверяет сайт сразу.",
                 style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Не проверять ночью (23:00–6:00)", Modifier.weight(1f))
+                Text("Не проверять ночью (0:00–6:00)", Modifier.weight(1f))
                 Switch(checked = night, onCheckedChange = { store.nightPause = it })
             }
             OutlinedButton(onClick = {
