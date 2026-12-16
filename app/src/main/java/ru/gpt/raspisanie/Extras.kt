@@ -1,7 +1,18 @@
 package ru.gpt.raspisanie
 
 import androidx.activity.compose.BackHandler
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -86,68 +97,132 @@ fun TeacherScreen(onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { Store.get(context) }
-    var epoch by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
-    val date = LocalDate.ofEpochDay(epoch)
-    var state by remember { mutableStateOf<Any?>(null) } // null: грузим, String: ошибка, TeacherSchedule: данные
+    val scope = rememberCoroutineScope()
+    val baseDay = rememberSaveable { monday(startDay()).toEpochDay() }
+    val base = LocalDate.ofEpochDay(baseDay)
+    val pager = rememberPagerState(initialPage = pageOf(base, startDay())) { PAGES }
+    val selected = dateOf(base, pager.currentPage)
+    val start = monday(selected)
+    val cache = remember(id) { mutableStateMapOf<LocalDate, Any>() } // String: ошибка, TeacherSchedule: данные
+    val today = LocalDate.now()
 
-    LaunchedEffect(epoch) {
-        state = null
-        state = withContext(Dispatchers.IO) {
-            try {
-                Parser.teacherDay(Site.teacherDay(id, name, date, store))
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is ParseException) (e.message ?: "Ошибка") else "Не удалось загрузить: ${e.message ?: e.javaClass.simpleName}"
-            }
+    fun go(date: LocalDate, smooth: Boolean = true) {
+        scope.launch {
+            val page = pageOf(base, date)
+            if (smooth) pager.animateScrollToPage(page) else pager.scrollToPage(page)
         }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         ExtraHeader(name, onBack)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { epoch -= 1 }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Раньше") }
-            Column(Modifier.weight(1f)) {
-                Text(date.text("d MMMM"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(date.text("EEEE").replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(24.dp).fillMaxHeight().clickable { go(selected.minusWeeks(1), false) }, Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя")
             }
-            IconButton(onClick = { epoch += 1 }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Позже") }
+            for (i in 0L..5L) {
+                val date = start.plusDays(i)
+                val chosen = date == selected
+                val colors = MaterialTheme.colorScheme
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (chosen) colors.primary else if (date == today) colors.primaryContainer else Color.Transparent)
+                        .clickable { go(date) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(date.text("EE").uppercase(), fontSize = 11.sp, color = if (chosen) colors.onPrimary else colors.onSurfaceVariant)
+                    Text(date.dayOfMonth.toString(), fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                        color = if (chosen) colors.onPrimary else colors.onSurface)
+                }
+            }
+            Box(Modifier.width(24.dp).fillMaxHeight().clickable { go(selected.plusWeeks(1), false) }, Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя")
+            }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (val s = state) {
-                null -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
-                is String -> Text(s, color = MaterialTheme.colorScheme.error)
-                is TeacherSchedule -> if (s.pairs.isNotEmpty()) {
-                    s.pairs.forEach { pair ->
-                        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(Modifier.padding(14.dp)) {
-                                Text(pair.number.toString(), Modifier.width(36.dp), style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    pair.entries.forEach { e ->
-                                        Column {
-                                            Text(e.subject + if (e.room.isNotEmpty()) " (${e.room})" else "",
-                                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            if (e.groups.isNotEmpty()) {
-                                                Text(e.groups.joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
+        Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(selected.text("d MMMM"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(selected.text("EEEE").replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (selected != startDay()) TextButton(onClick = { go(startDay(), false) }) { Text("Сегодня") }
+        }
+
+        HorizontalPager(state = pager, modifier = Modifier.weight(1f), pageSpacing = 16.dp) { page ->
+            val date = dateOf(base, page)
+            LaunchedEffect(date, id) {
+                if (cache[date] == null) {
+                    cache[date] = withContext(Dispatchers.IO) {
+                        try {
+                            Parser.teacherDay(Site.teacherDay(id, name, date, store))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (e is ParseException) (e.message ?: "Ошибка") else "Не удалось загрузить: ${e.message ?: e.javaClass.simpleName}"
+                        }
+                    }
+                }
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (val s = cache[date]) {
+                    null -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
+                    is String -> {
+                        Text(s, color = MaterialTheme.colorScheme.error)
+                        OutlinedButton(onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Диагностика", store.sample))
+                        }) { Text("Скопировать ответ сайта") }
+                        OutlinedButton(onClick = { cache.remove(date) }) { Text("Повторить") }
+                    }
+                    is TeacherSchedule -> if (s.pairs.isNotEmpty()) {
+                        s.pairs.forEach { pair -> TeacherPairCard(pair) }
+                    } else {
+                        Box(Modifier.fillMaxWidth().padding(top = 48.dp), Alignment.Center) {
+                            Text("В этот день пар нет", style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeacherPairCard(pair: TeacherPair) {
+    val colors = MaterialTheme.colorScheme
+    val dark = isDark()
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.surfaceContainer) {
+        Row(Modifier.height(IntrinsicSize.Min).padding(14.dp)) {
+            Box(Modifier.fillMaxHeight().width(4.dp).background(subjectColor(pair.entries.first().subject, dark), CircleShape))
+            Text(pair.number.toString(), Modifier.width(44.dp).padding(start = 10.dp),
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = colors.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.entries.forEach { e ->
+                    Column {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(e.subject, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (e.room.isNotEmpty()) {
+                                Surface(Modifier.padding(start = 8.dp), shape = RoundedCornerShape(8.dp), color = colors.surfaceVariant) {
+                                    Text(e.room, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (e.groups.isNotEmpty()) {
+                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                e.groups.forEach { g ->
+                                    Surface(shape = CircleShape, color = colors.primaryContainer) {
+                                        Text(g, Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelLarge,
+                                            color = colors.onPrimaryContainer)
                                     }
                                 }
                             }
                         }
                     }
-                } else if (s.raw.any { it.contains("нет данных", ignoreCase = true) } || s.raw.isEmpty()) {
-                    Text("В этот день у преподавателя пар нет", style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text("Не удалось разложить ответ сайта по парам, вот он как есть:", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(s.raw.joinToString("\n"))
                 }
             }
         }
@@ -156,9 +231,7 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
 
 // ---------------- Статистика ----------------
 
-private data class Stats(val rows: List<Pair<String, Int>>, val talks: Int, val days: Int, val missing: Int)
-
-private fun isTalk(subject: String) = subject.lowercase().let { "разговор" in it && "важн" in it }
+private data class Stats(val rows: List<Pair<String, Int>>, val days: Int, val missing: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -181,7 +254,7 @@ fun StatsScreen(onBack: () -> Unit) {
 
     val stats = remember(version, range) {
         val counts = linkedMapOf<String, Int>()
-        var talks = 0; var days = 0; var missing = 0
+        var days = 0; var missing = 0
         var day = from
         while (!day.isAfter(to)) {
             if (day.dayOfWeek != DayOfWeek.SUNDAY) {
@@ -191,15 +264,19 @@ fun StatsScreen(onBack: () -> Unit) {
                     days++
                     item.pairs.forEach { pair ->
                         pair.lessons.map { it.subject.trim() }.filter { it.isNotEmpty() }.toSet().forEach { name ->
-                            if (isTalk(name)) talks++ else counts[name] = (counts[name] ?: 0) + 1
+                            counts[name] = (counts[name] ?: 0) + 1
                         }
                     }
                 }
             }
             day = day.plusDays(1)
         }
-        Stats(counts.entries.sortedByDescending { it.value }.map { it.key to it.value }, talks, days, missing)
+        Stats(counts.entries.sortedByDescending { it.value }.map { it.key to it.value }, days, missing)
     }
+    val colors = MaterialTheme.colorScheme
+    val dark = isDark()
+    val total = stats.rows.sumOf { it.second }
+    val top = stats.rows.maxOfOrNull { it.second } ?: 1
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
         ExtraHeader("Статистика", onBack)
@@ -208,37 +285,49 @@ fun StatsScreen(onBack: () -> Unit) {
                 FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
             }
         }
-        Text("${from.text("d MMMM")} – ${to.text("d MMMM")}", Modifier.padding(top = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (busy) Text("Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.primary)
+        Text("${from.text("d MMMM")} – ${to.text("d MMMM")}", Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant)
+        if (busy) Text("Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = colors.primary)
 
-        Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (stats.rows.isEmpty()) Text("Нет данных за этот период")
-                stats.rows.forEach { (name, pairs) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("$pairs п. · ${pairs * 2} ч", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
+        // Две крупные плитки разного цвета: пары и часы не сливаются
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = colors.primary) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(total.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = colors.onPrimary)
+                    Text("пар", color = colors.onPrimary)
                 }
-                if (stats.rows.isNotEmpty()) {
-                    HorizontalDivider()
-                    val total = stats.rows.sumOf { it.second }
-                    Row {
-                        Text("Всего", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                        Text("$total п. · ${total * 2} ч", fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (stats.talks > 0) {
-                    Text("Разговоры о важном (не входят в итог): ${stats.talks}", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(22.dp), color = colors.inverseSurface) {
+                Column(Modifier.padding(16.dp)) {
+                    Text((total * 2).toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = colors.inverseOnSurface)
+                    Text("академических часов", color = colors.inverseOnSurface)
                 }
             }
         }
-        Text("Одна пара считается как 2 академических часа. Учтены дни с расписанием на сайте: ${stats.days}." +
+
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (stats.rows.isEmpty()) Text("Нет данных за этот период", color = colors.onSurfaceVariant)
+            stats.rows.forEach { (name, pairs) ->
+                val tint = subjectColor(name, dark)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(pairs.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = colors.primary)
+                            Text(" п", Modifier.padding(end = 10.dp), color = colors.primary)
+                            Surface(shape = RoundedCornerShape(10.dp), color = colors.inverseSurface) {
+                                Text("${pairs * 2} ч", Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontWeight = FontWeight.Bold, color = colors.inverseOnSurface)
+                            }
+                        }
+                        LinearProgressIndicator(progress = { pairs.toFloat() / top }, Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp),
+                            color = tint, trackColor = colors.surfaceVariant)
+                    }
+                }
+            }
+        }
+        Text("Пара = 2 академических часа. Дней с расписанием: ${stats.days}." +
             (if (stats.missing > 0) " Не загружено дней: ${stats.missing}." else "") +
             " Если пару отменили или заменили, а на сайте расписание не поправили, здесь это не видно.",
-            Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }

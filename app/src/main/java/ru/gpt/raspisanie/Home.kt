@@ -53,16 +53,16 @@ import kotlin.math.min
 private fun today() = LocalDate.now()
 
 // В воскресенье открываем следующий понедельник: полоса дней идёт Пн-Сб
-private fun startDay() = today().let { if (it.dayOfWeek == DayOfWeek.SUNDAY) it.plusDays(1) else it }
+fun startDay() = today().let { if (it.dayOfWeek == DayOfWeek.SUNDAY) it.plusDays(1) else it }
 
 // Листание свайпом: одна страница на день, воскресенья пропускаются
-private const val PAGES = 6000
-private const val CENTER = 3000
+const val PAGES = 6000
+const val CENTER = 3000
 
-private fun dateOf(base: LocalDate, page: Int): LocalDate =
+fun dateOf(base: LocalDate, page: Int): LocalDate =
     base.plusWeeks(Math.floorDiv(page - CENTER, 6).toLong()).plusDays(Math.floorMod(page - CENTER, 6).toLong())
 
-private fun pageOf(base: LocalDate, date: LocalDate): Int =
+fun pageOf(base: LocalDate, date: LocalDate): Int =
     (CENTER + ChronoUnit.WEEKS.between(base, monday(date)) * 6 + min(date.dayOfWeek.value - 1, 5)).toInt()
         .coerceIn(0, PAGES - 1)
 
@@ -390,7 +390,7 @@ private fun SubjectLine(lesson: Lesson, style: TextStyle, maxLines: Int) {
 }
 
 @Composable
-private fun isDark() = MaterialTheme.colorScheme.background.luminance() < 0.5f
+fun isDark() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
 @Composable
 private fun todayColor() = MaterialTheme.colorScheme.primary.let { if (isDark()) lerp(it, Color.White, 0.4f) else it }
@@ -446,7 +446,7 @@ private fun NewDayChip(date: LocalDate, day: Day?, selected: Boolean, modifier: 
 }
 
 /** У одного предмета всегда один и тот же цвет полоски. */
-private fun subjectColor(subject: String, dark: Boolean) =
+fun subjectColor(subject: String, dark: Boolean) =
     hsl(Math.floorMod(subject.lowercase().hashCode() * 47, 360), 0.65f, if (dark) 0.68f else 0.48f)
 
 @Composable

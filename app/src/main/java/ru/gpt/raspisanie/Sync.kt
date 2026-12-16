@@ -211,8 +211,7 @@ object Sync {
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         Store.get(applicationContext).let { it.bgLast = System.currentTimeMillis(); it.bgCount = it.bgCount + 1 }
-        val night = java.time.LocalTime.now().hour < 6
-        if (!night || !Store.get(applicationContext).nightPause) Sync.run(applicationContext, pauseMinutes = Sync.smartPause(Store.get(applicationContext)), background = true)
+        if (!Store.get(applicationContext).quietNow()) Sync.run(applicationContext, pauseMinutes = Sync.smartPause(Store.get(applicationContext)), background = true)
         return Result.success()
     }
 }

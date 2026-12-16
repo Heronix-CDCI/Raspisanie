@@ -25,24 +25,43 @@ object Site {
     }
 
     // Какое поле сайт ждёт для преподавателя, мне неизвестно: пробуем по очереди, верный вариант запоминаем
-    private val teacherForms = listOf("teacher={id}", "id={id}&type=teacher", "id_teacher={id}", "prepod={id}", "id={id}")
+    private val teacherForms = listOf(
+        "teacher={id}", "id_teacher={id}", "teacher_id={id}", "prepod={id}", "id_prepod={id}", "prep={id}",
+        "id={id}&type=teacher", "id={id}&teacher=1", "id={id}&mode=teacher", "id={id}&prepod=1", "t={id}",
+    )
+    private var cookiesAt = 0L
+
+    private fun looksLikeForm(html: String) =
+        html.contains("<select", true) || html.contains("<option", true) || html.contains("<html", true)
+
+    private fun hasSchedule(html: String) = !looksLikeForm(html) && Parser.lines(html).any {
+        Regex("^(первая|вторая|третья|четв[её]ртая|пятая|шестая|седьмая|восьмая)", RegexOption.IGNORE_CASE).containsMatchIn(it)
+    }
 
     fun teacherDay(id: String, name: String, date: LocalDate, store: Store): String {
         val format = store.format ?: formats.first()
         val day = date.format(DateTimeFormatter.ofPattern(format))
-        val surname = name.substringBefore(' ')
         fun body(i: Int) = teacherForms[i].replace("{id}", enc(id)) + "&date=${enc(day)}&modal2=true"
-        page() // cookies
+        if (System.currentTimeMillis() - cookiesAt > 10 * 60_000L) { page(); cookiesAt = System.currentTimeMillis() }
         val known = store.teacherVariant
-        if (known >= 0) return request(body(known))
-        for (i in teacherForms.indices) {
-            val html = request(body(i))
-            if (html.contains(surname, ignoreCase = true)) {
-                store.teacherVariant = i
-                return html
-            }
+        if (known >= 0) {
+            val html = request(body(known))
+            if (looksLikeForm(html)) { store.teacherVariant = -1 } else return html
         }
-        throw ParseException("Не удалось узнать, как сайт отдаёт расписание преподавателя. Выберите день, когда у него есть пары.")
+        val report = StringBuilder()
+        var empty: String? = null
+        for (i in teacherForms.indices) {
+            Thread.sleep(200)
+            val html = request(body(i))
+            report.append("[").append(teacherForms[i]).append("] ")
+                .append(Parser.lines(html).take(6).joinToString(" | ").take(220)).append("\n")
+            if (hasSchedule(html)) { store.teacherVariant = i; return html }
+            if (empty == null && !looksLikeForm(html) && html.contains("нет данных", true)) empty = html
+        }
+        store.sample = "Преподаватель $name ($id), $day\n$report"
+        // «Нет данных» подходит всем вариантам одинаково, поэтому способ не запоминаем
+        empty?.let { return it }
+        throw ParseException("Сайт не отдал расписание преподавателя. Выберите другой день или скопируйте диагностику.")
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // При каждом обновлении увеличивать оба значения
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.5.1"
     }
     // Постоянный ключ приходит из секретов GitHub. Без него APK получит временную подпись
     val keyFile: String? = System.getenv("KEYSTORE_FILE")

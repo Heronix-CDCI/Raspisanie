@@ -4,10 +4,10 @@ package ru.gpt.raspisanie
 
 data class Lesson(val subject: String, val room: String, val teacher: String)
 data class Para(val number: Int, val lessons: List<Lesson>)
-/** «Разговоры о важном» не считаются парой. */
-fun countedPairs(pairs: List<Para>) = pairs.count { pair ->
-    pair.lessons.any { lesson -> !lesson.subject.lowercase().let { "разговор" in it && "важн" in it } }
-}
+/** «Разговоры о важном» не пара: они вырезаются из расписания везде. */
+fun isTalk(subject: String) = subject.lowercase().let { "разговор" in it && "важн" in it }
+
+fun countedPairs(pairs: List<Para>) = pairs.count { it.lessons.isNotEmpty() }
 
 data class TeacherEntry(val subject: String, val room: String, val groups: List<String>)
 data class TeacherPair(val number: Int, val entries: List<TeacherEntry>)
@@ -166,7 +166,8 @@ object Parser {
         if (pairs.isEmpty() && all.none { it.contains("нет данных", ignoreCase = true) }) {
             throw ParseException("Не удалось разобрать ответ сайта: возможно, изменился формат")
         }
-        if (pairs.values.all { it.isEmpty() }) return emptyList()
-        return pairs.map { Para(it.key, it.value) }
+        val clean = pairs.map { Para(it.key, it.value.filterNot { lesson -> isTalk(lesson.subject) }) }
+        if (clean.all { it.lessons.isEmpty() }) return emptyList()
+        return clean
     }
 }

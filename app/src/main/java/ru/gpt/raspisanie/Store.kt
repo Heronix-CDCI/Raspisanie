@@ -50,6 +50,26 @@ class Store private constructor(context: Context) {
     var style: Int // 0 новый, 1 классический
         get() = p.getInt("style", 0)
         set(v) = edit { putInt("style", v) }
+    var quietFrom: Int // в получасах от полуночи, 0..47
+        get() = p.getInt("quietFrom", 0)
+        set(v) = edit { putInt("quietFrom", v) }
+    var quietTo: Int // 0..48
+        get() = p.getInt("quietTo", 12)
+        set(v) = edit { putInt("quietTo", v) }
+
+    /** Сейчас тихие часы: фоновая проверка пропускается. Работает и через полночь (например с 23:00 до 6:00). */
+    fun quietNow(): Boolean {
+        if (!nightPause) return false
+        val m = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        val a = quietFrom * 30
+        val b = quietTo * 30
+        return when {
+            a == b -> false
+            a < b -> m in a until b
+            else -> m >= a || m < b
+        }
+    }
+
     var nightPause: Boolean
         get() = p.getBoolean("nightPause", true)
         set(v) = edit { putBoolean("nightPause", v) }
@@ -145,7 +165,7 @@ class Store private constructor(context: Context) {
         Para(o.getInt("n"), (0 until l.length()).map { j ->
             val x = l.getJSONObject(j)
             Lesson(x.getString("s"), x.getString("r"), x.getString("t"))
-        })
+        }.filterNot { isTalk(it.subject) })
     }
 
     companion object {

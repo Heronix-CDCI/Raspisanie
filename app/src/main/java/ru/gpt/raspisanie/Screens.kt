@@ -158,8 +158,20 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Text("Чаще 15 минут Android не разрешает. Когда открываете приложение, оно проверяет сайт сразу.",
                 style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Не проверять ночью (0:00–6:00)", Modifier.weight(1f))
+                Text("Не проверять в выбранные часы", Modifier.weight(1f))
                 Switch(checked = night, onCheckedChange = { store.nightPause = it })
+            }
+            if (night) {
+                fun fmt(v: Int) = "${v / 2 % 24}:${if (v % 2 == 0) "00" else "30"}"
+                val from = remember(version) { store.quietFrom }
+                val to = remember(version) { store.quietTo }
+                Text("Не проверять с ${fmt(from)} до ${fmt(to)}", fontWeight = FontWeight.SemiBold)
+                Text("С какого времени", style = MaterialTheme.typography.bodySmall)
+                Slider(value = from.toFloat(), onValueChange = { store.quietFrom = it.toInt() }, valueRange = 0f..47f, steps = 46)
+                Text("До какого времени", style = MaterialTheme.typography.bodySmall)
+                Slider(value = to.toFloat(), onValueChange = { store.quietTo = it.toInt() }, valueRange = 0f..48f, steps = 47)
+                Text("Можно через полночь, например с 23:00 до 6:00. Когда приложение открыто, оно всё равно проверяет сайт.",
+                    style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(onClick = {
                 askPermission()
