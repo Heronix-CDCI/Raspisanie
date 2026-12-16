@@ -24,44 +24,44 @@ object Site {
         return request("id=${enc(groupId)}&date=${enc(day)}&modal2=true")
     }
 
-    // Какое поле сайт ждёт для преподавателя, мне неизвестно: пробуем по очереди, верный вариант запоминаем
+    // Какое поле сайт ждёт для преподавателя, неизвестно: берём из страницы и пробуем по очереди
     private val teacherForms = listOf(
-        "teacher={id}", "id_teacher={id}", "teacher_id={id}", "prepod={id}", "id_prepod={id}", "prep={id}",
+        "id_teacher={id}", "teacher_id={id}", "prepod={id}", "id_prepod={id}", "prep={id}", "teacher={id}",
         "id={id}&type=teacher", "id={id}&teacher=1", "id={id}&mode=teacher", "id={id}&prepod=1", "t={id}",
     )
-    private var cookiesAt = 0L
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetter() }
 
     private fun looksLikeForm(html: String) =
         html.contains("<select", true) || html.contains("<option", true) || html.contains("<html", true)
 
-    private fun hasSchedule(html: String) = !looksLikeForm(html) && Parser.lines(html).any {
-        Regex("^(первая|вторая|третья|четв[её]ртая|пятая|шестая|седьмая|восьмая)", RegexOption.IGNORE_CASE).containsMatchIn(it)
-    }
+    /** Верный ответ: в самом начале стоит имя этого преподавателя (оранжевая полоса на сайте). */
+    private fun isOwn(html: String, name: String) = !looksLikeForm(html) && Parser.lines(html).take(5).any { norm(it) == norm(name) }
 
     fun teacherDay(id: String, name: String, date: LocalDate, store: Store): String {
         val format = store.format ?: formats.first()
         val day = date.format(DateTimeFormatter.ofPattern(format))
-        fun body(i: Int) = teacherForms[i].replace("{id}", enc(id)) + "&date=${enc(day)}&modal2=true"
-        if (System.currentTimeMillis() - cookiesAt > 10 * 60_000L) { page(); cookiesAt = System.currentTimeMillis() }
-        val known = store.teacherVariant
-        if (known >= 0) {
+        fun body(form: String) = form.replace("{id}", enc(id)) + "&date=${enc(day)}&modal2=true"
+        val pageHtml = page() // заодно cookies
+        val known = store.teacherForm
+        if (known.isNotEmpty()) {
             val html = request(body(known))
-            if (looksLikeForm(html)) { store.teacherVariant = -1 } else return html
+            if (isOwn(html, name)) return html
+            store.teacherForm = ""
         }
+        val dynamic = Parser.teacherSelectNames(pageHtml).flatMap { listOf("$it={id}", "id={id}&$it={id}") }
         val report = StringBuilder()
-        var empty: String? = null
-        for (i in teacherForms.indices) {
+        val code = Regex("[^\\n]{0,300}modal2[^\\n]{0,300}").findAll(pageHtml).take(4).joinToString("\n")
+        for (form in (dynamic + teacherForms).distinct()) {
             Thread.sleep(200)
-            val html = request(body(i))
-            report.append("[").append(teacherForms[i]).append("] ")
-                .append(Parser.lines(html).take(6).joinToString(" | ").take(220)).append("\n")
-            if (hasSchedule(html)) { store.teacherVariant = i; return html }
-            if (empty == null && !looksLikeForm(html) && html.contains("нет данных", true)) empty = html
+            val html = request(body(form))
+            if (isOwn(html, name)) { store.teacherForm = form; return html }
+            report.append("[").append(form).append("] ")
+                .append(Parser.lines(html).take(5).joinToString(" | ").take(200)).append("\n")
         }
-        store.sample = "Преподаватель $name ($id), $day\n$report"
-        // «Нет данных» подходит всем вариантам одинаково, поэтому способ не запоминаем
-        empty?.let { return it }
-        throw ParseException("Сайт не отдал расписание преподавателя. Выберите другой день или скопируйте диагностику.")
+        store.sample = "Преподаватель $name ($id), $day\nПоля списка: ${Parser.teacherSelectNames(pageHtml)}\n" +
+            "Код страницы:\n$code\n\nОтветы:\n$report"
+        throw ParseException("Сайт не отдал расписание преподавателя. Нажмите «Скопировать ответ сайта» и пришлите мне.")
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

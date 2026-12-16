@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -118,6 +119,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
     val store = remember { Store.get(context) }
     val version by store.version.collectAsState()
     val busy by Sync.busy.collectAsState()
+    val scope = rememberCoroutineScope()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     fun askPermission() {
         if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -236,7 +238,27 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             val time = if (last == 0L) "ещё не было"
             else android.text.format.DateFormat.format("dd.MM HH:mm", last).toString()
             Text("Последняя успешная проверка: $time")
-            Text("Потяните расписание вниз, чтобы проверить прямо с главного экрана.", style = MaterialTheme.typography.bodySmall)
+            Text("Потяните расписание вниз: проверятся и расписание, и новая версия приложения.", style = MaterialTheme.typography.bodySmall)
+            var checking by remember { mutableStateOf(false) }
+            var message by remember { mutableStateOf("") }
+            OutlinedButton(enabled = !checking, onClick = {
+                scope.launch {
+                    checking = true
+                    val problem = withContext(Dispatchers.IO) { Updater.check(context, force = true) }
+                    message = when {
+                        problem != null -> "Не удалось проверить: $problem"
+                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Есть версия ${store.updateVersion}"
+                        else -> "У вас последняя версия ${BuildConfig.VERSION_NAME}"
+                    }
+                    checking = false
+                }
+            }) { Text(if (checking) "Проверяю…" else "Проверить обновление приложения") }
+            if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
+            if (Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME)) {
+                Button(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(store.updateUrl))) }) {
+                    Text("Скачать версию ${store.updateVersion}")
+                }
+            }
         }
         Section("Диагностика") {
             Text(error.ifEmpty { "Ошибок нет" })

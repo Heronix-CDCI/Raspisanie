@@ -112,6 +112,15 @@ class Store private constructor(context: Context) {
         get() = p.getLong("lastUpdateCheck", 0)
         set(v) = edit { putLong("lastUpdateCheck", v) }
 
+    var teacherForm: String
+        get() = p.getString("teacherForm", "") ?: ""
+        set(v) = edit { putString("teacherForm", v) }
+    var mergeRules: String
+        get() = p.getString("mergeRules", null) ?: "Интернет вещей + 3D моделирование"
+        set(v) = edit { putString("mergeRules", v) }
+    var updateError: String
+        get() = p.getString("updateError", "") ?: ""
+        set(v) = edit { putString("updateError", v) }
     var teacherVariant: Int
         get() = p.getInt("teacherVariant", -1)
         set(v) = edit { putInt("teacherVariant", v) }

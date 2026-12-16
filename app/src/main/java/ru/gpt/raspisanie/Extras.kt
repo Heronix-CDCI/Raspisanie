@@ -231,6 +231,15 @@ private fun TeacherPairCard(pair: TeacherPair) {
 
 // ---------------- Статистика ----------------
 
+private fun norm(s: String) = s.lowercase().replace("3д", "3d").filter { it.isLetterOrDigit() }
+
+/** Правило «А + Б»: оба названия считаются одним предметом (один предмет, разделённый на подгруппы). */
+private fun mergeName(subject: String, rules: List<List<String>>): String {
+    val n = norm(subject)
+    for (parts in rules) if (parts.any { n.contains(norm(it)) }) return parts.joinToString(" + ")
+    return subject
+}
+
 private data class Stats(val rows: List<Pair<String, Int>>, val days: Int, val missing: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -254,6 +263,7 @@ fun StatsScreen(onBack: () -> Unit) {
 
     val stats = remember(version, range) {
         val counts = linkedMapOf<String, Int>()
+        val rules = store.mergeRules.lines().map { line -> line.split('+').map { it.trim() }.filter { it.isNotEmpty() } }.filter { it.size >= 2 }
         var days = 0; var missing = 0
         var day = from
         while (!day.isAfter(to)) {
@@ -263,7 +273,7 @@ fun StatsScreen(onBack: () -> Unit) {
                 else if (item.published) {
                     days++
                     item.pairs.forEach { pair ->
-                        pair.lessons.map { it.subject.trim() }.filter { it.isNotEmpty() }.toSet().forEach { name ->
+                        pair.lessons.map { mergeName(it.subject.trim(), rules) }.filter { it.isNotEmpty() }.toSet().forEach { name ->
                             counts[name] = (counts[name] ?: 0) + 1
                         }
                     }
@@ -323,6 +333,16 @@ fun StatsScreen(onBack: () -> Unit) {
                             color = tint, trackColor = colors.surfaceVariant)
                     }
                 }
+            }
+        }
+        var rules by remember { mutableStateOf(store.mergeRules) }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Объединить предметы", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Если один предмет поделён на подгруппы, впишите названия через плюс. Каждое правило с новой строки.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                OutlinedTextField(rules, { rules = it; store.mergeRules = it }, Modifier.fillMaxWidth(), minLines = 2,
+                    placeholder = { Text("Интернет вещей + 3D моделирование") })
             }
         }
         Text("Пара = 2 академических часа. Дней с расписанием: ${stats.days}." +

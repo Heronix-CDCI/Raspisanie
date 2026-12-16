@@ -231,8 +231,15 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 scope.launch {
                     refreshing = true
                     Sync.start(context, manual = true).join()
+                    val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Updater.check(context, force = true) }
                     delay(300)
                     refreshing = false
+                    val text = when {
+                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Расписание обновлено. Вышла версия ${store.updateVersion}"
+                        problem != null -> "Расписание обновлено. Обновление приложения проверить не удалось"
+                        else -> "Всё актуально"
+                    }
+                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                 }
             },
             modifier = Modifier.weight(1f),

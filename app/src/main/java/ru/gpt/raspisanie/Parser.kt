@@ -68,29 +68,58 @@ object Parser {
         return best
     }
 
+    /** Строка «ИС-4/24 (306М)» это группа и кабинет, строка под ней: предмет. */
     fun teacherDay(html: String): TeacherSchedule {
         if (html.contains("<html", ignoreCase = true)) throw ParseException("Сайт вернул целую страницу вместо расписания")
         val raw = lines(html).filter { it.lowercase() !in junk }
         val pairs = sortedMapOf<Int, MutableList<TeacherEntry>>()
-        var current: MutableList<TeacherEntry>? = null
+        var number = 0
+        var groups = emptyList<String>()
+        var room = ""
+        var subject = ""
+        var open = false
+        fun flush() {
+            if (number > 0 && open && (groups.isNotEmpty() || subject.isNotEmpty())) {
+                pairs.getOrPut(number) { mutableListOf() }.add(TeacherEntry(subject.trim(), room, groups))
+            }
+            groups = emptyList(); room = ""; subject = ""; open = false
+        }
         for (line in raw) {
             if (pairRx.matches(line)) {
-                val n = pairWords.indexOf(line.lowercase().take(3)) + 1
-                current = pairs.getOrPut(n) { mutableListOf() }
+                flush()
+                number = pairWords.indexOf(line.lowercase().take(3)) + 1
                 continue
             }
-            val list = current ?: continue
-            if (teacherRx.matches(line)) continue
-            val tokens = line.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
-            if (tokens.isNotEmpty() && tokens.all { groupNameRx.matches(it) || shortGroupRx.matches(it) }) {
-                if (list.isNotEmpty()) list[list.lastIndex] = list.last().copy(groups = list.last().groups + tokens)
-                continue
+            if (number == 0) continue // дата и имя преподавателя
+            val roomMatch = roomRx.find(line)
+            val rest = (if (roomMatch != null) line.substring(0, roomMatch.range.first) else line).trim()
+            val tokens = rest.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+            val onlyGroups = tokens.isNotEmpty() && tokens.all { groupNameRx.matches(it) || shortGroupRx.matches(it) }
+            when {
+                onlyGroups -> {
+                    flush()
+                    groups = tokens; room = roomMatch?.groupValues?.get(1)?.trim() ?: ""; open = true
+                }
+                rest.isEmpty() -> {} // только кабинет без группы: пары нет
+                open && subject.isEmpty() -> subject = rest
+                open -> subject += " $rest"
+                else -> { flush(); subject = rest; room = roomMatch?.groupValues?.get(1)?.trim() ?: ""; open = true }
             }
-            val room = roomRx.find(line)
-            val title = if (room != null) line.substring(0, room.range.first).trim() else line
-            list.add(TeacherEntry(title, room?.groupValues?.get(1)?.trim() ?: "", emptyList()))
         }
-        return TeacherSchedule(pairs.map { TeacherPair(it.key, it.value) }.filter { it.entries.isNotEmpty() }, raw)
+        flush()
+        return TeacherSchedule(pairs.filter { it.value.isNotEmpty() }.map { TeacherPair(it.key, it.value) }, raw)
+    }
+
+    private val selectFullRx = Regex("<select([^>]*)>(.*?)</select>", ci)
+
+    /** Атрибуты name и id списка преподавателей: по ним угадывается имя поля запроса. */
+    fun teacherSelectNames(html: String): List<String> {
+        val block = selectFullRx.findAll(html).maxByOrNull { m ->
+            optionRx.findAll(m.groupValues[2]).count { teacherNameRx.matches(decode(it.groupValues[2]).trim()) }
+        } ?: return emptyList()
+        return listOf("name", "id").mapNotNull {
+            Regex("\\b$it\\s*=\\s*[\"']([^\"']+)", RegexOption.IGNORE_CASE).find(block.groupValues[1])?.groupValues?.get(1)
+        }.distinct()
     }
 
     fun lines(html: String): List<String> {
