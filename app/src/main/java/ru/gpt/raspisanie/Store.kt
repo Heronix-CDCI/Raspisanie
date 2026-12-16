@@ -82,6 +82,16 @@ class Store private constructor(context: Context) {
         get() = p.getInt("failStreak", 0)
         set(v) = edit { putInt("failStreak", v) }
 
+    var updateVersion: String
+        get() = p.getString("updateVersion", "") ?: ""
+        set(v) = edit { putString("updateVersion", v) }
+    var updateUrl: String
+        get() = p.getString("updateUrl", "") ?: ""
+        set(v) = edit { putString("updateUrl", v) }
+    var lastUpdateCheck: Long
+        get() = p.getLong("lastUpdateCheck", 0)
+        set(v) = edit { putLong("lastUpdateCheck", v) }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

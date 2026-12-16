@@ -137,6 +137,9 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
         }
     }
     LaunchedEffect(visible, group?.id) { if (visible) Sync.start(context) }
+    LaunchedEffect(visible) {
+        if (visible) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Updater.check(context) }
+    }
     LaunchedEffect(start, group?.id) { Sync.startWeek(context, start) }
     LaunchedEffect(visible, settled, settledMark, requested) {
         if (visible && requested == null && settledMark != null && settledMark != Mark.NONE) {
@@ -204,6 +207,17 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
             }
         }
 
+        val update = remember(version) { store.updateVersion }
+        if (update.isNotEmpty() && Updater.newer(update, BuildConfig.VERSION_NAME)) {
+            Surface(
+                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(store.updateUrl))) },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text("Вышла версия $update. Нажмите, чтобы скачать, затем откройте файл и установите.",
+                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
         val error = remember(version) { store.error }
         if (error.isNotEmpty()) {
             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,

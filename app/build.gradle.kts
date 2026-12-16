@@ -13,24 +13,27 @@ android {
         minSdk = 26
         targetSdk = 35
         // При каждом обновлении увеличивать оба значения
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
     }
-    // Постоянный ключ, если он есть. Без него APK подписывается временным (отладочным)
+    // Постоянный ключ приходит из секретов GitHub. Без него APK получит временную подпись
+    val keyFile: String? = System.getenv("KEYSTORE_FILE")
     signingConfigs {
-        create("own") {
-            storeFile = file("app-key.p12")
-            storeType = "pkcs12"
-            storePassword = "raspisanie"
-            keyAlias = "app"
-            keyPassword = "raspisanie"
+        if (keyFile != null) {
+            create("own") {
+                storeFile = file(keyFile)
+                storeType = "pkcs12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "app"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName(if (file("app-key.p12").exists()) "own" else "debug")
+            signingConfig = signingConfigs.getByName(if (keyFile != null) "own" else "debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

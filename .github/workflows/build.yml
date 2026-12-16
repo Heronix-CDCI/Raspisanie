@@ -17,7 +17,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+      - name: Key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Нет секрета KEYSTORE_B64, сборка остановлена, чтобы не сменить подпись"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.p12"
       - run: gradle :app:assembleRelease --stacktrace
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/key.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
