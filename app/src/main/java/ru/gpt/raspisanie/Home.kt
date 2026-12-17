@@ -234,12 +234,18 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Updater.check(context, force = true) }
                     delay(300)
                     refreshing = false
-                    val text = when {
-                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Расписание обновлено. Вышла версия ${store.updateVersion}"
-                        problem != null -> "Расписание обновлено. Обновление приложения проверить не удалось"
-                        else -> "Всё актуально"
+                    val schedule = when {
+                        store.error.isNotEmpty() -> "Расписание проверить не удалось"
+                        Sync.changes.isNotEmpty() -> "Расписание изменилось: " + Sync.changes.joinToString(", ")
+                        Sync.skipped -> "Расписание проверяли только что"
+                        else -> "На сайте без изменений"
                     }
-                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                    val app = when {
+                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Вышла версия ${store.updateVersion}"
+                        problem != null -> "Обновление приложения проверить не удалось"
+                        else -> "Приложение последней версии"
+                    }
+                    android.widget.Toast.makeText(context, "$schedule. $app", android.widget.Toast.LENGTH_LONG).show()
                 }
             },
             modifier = Modifier.weight(1f),

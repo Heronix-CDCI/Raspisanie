@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -153,11 +154,12 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
 
         HorizontalPager(state = pager, modifier = Modifier.weight(1f), pageSpacing = 16.dp) { page ->
             val date = dateOf(base, page)
+            var progress by remember(date) { mutableStateOf("") }
             LaunchedEffect(date, id) {
                 if (cache[date] == null) {
                     cache[date] = withContext(Dispatchers.IO) {
                         try {
-                            Parser.teacherDay(Site.teacherDay(id, name, date, store))
+                            TeacherScan.load(store, name, date) { progress = it }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -169,7 +171,11 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (val s = cache[date]) {
-                    null -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
+                    null -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator()
+                        Text(progress, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     is String -> {
                         Text(s, color = MaterialTheme.colorScheme.error)
                         OutlinedButton(onClick = {
@@ -188,6 +194,46 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Расписание преподавателя собирается из расписаний групп: у них нужный нам запрос сайт точно принимает. */
+object TeacherScan {
+    private val mutex = kotlinx.coroutines.sync.Mutex()
+    private val cache = HashMap<String, Pair<Long, TeacherSchedule>>()
+    private var groups: List<Group>? = null
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetter() }
+
+    suspend fun load(store: Store, name: String, date: LocalDate, progress: (String) -> Unit): TeacherSchedule = mutex.withLock {
+        val key = "$name|$date"
+        cache[key]?.let { if (System.currentTimeMillis() - it.first < 30 * 60_000L) return@withLock it.second }
+        withContext(Dispatchers.IO) {
+            val list = groups ?: Parser.groups(Site.page()).also { groups = it }
+            val format = store.format ?: Site.formats.first()
+            val found = linkedMapOf<Triple<Int, String, String>, MutableList<String>>()
+            var failed = 0
+            list.forEachIndexed { i, group ->
+                progress("Ищу по группам: ${i + 1} из ${list.size}")
+                try {
+                    Parser.day(Site.day(group.id, date, format)).forEach { para ->
+                        para.lessons.filter { norm(it.teacher) == norm(name) }.forEach { lesson ->
+                            found.getOrPut(Triple(para.number, lesson.subject, lesson.room)) { mutableListOf() }.add(group.name)
+                        }
+                    }
+                } catch (e: ParseException) {
+                    // у группы нет данных на этот день
+                } catch (e: java.io.IOException) {
+                    failed++
+                    if (failed > 5) throw e
+                }
+                kotlinx.coroutines.delay(150)
+            }
+            val pairs = found.entries.groupBy { it.key.first }.toSortedMap().map { (number, items) ->
+                TeacherPair(number, items.map { TeacherEntry(it.key.second, it.key.third, it.value.distinct()) })
+            }
+            TeacherSchedule(pairs, emptyList()).also { cache[key] = System.currentTimeMillis() to it }
         }
     }
 }

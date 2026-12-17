@@ -28,6 +28,10 @@ object Sync {
     private val mutex = Mutex()
     val busy = MutableStateFlow(false)
 
+    /** Итог последней проверки, для сообщения после «потянуть вниз». */
+    val changes = mutableListOf<String>()
+    @Volatile var skipped = false
+
     // Загрузка с экрана не должна обрываться, если свернуть приложение
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     fun start(context: Context, manual: Boolean = false): Job {
@@ -75,7 +79,8 @@ object Sync {
     suspend fun run(context: Context, manual: Boolean = false, pauseMinutes: Int = 5, background: Boolean = false) = locked(context) { store ->
         val now = System.currentTimeMillis()
         val pause = if (manual) 30_000L else pauseMinutes * 60_000L
-        if (now - store.lastAttempt in 0 until pause) return@locked
+        changes.clear(); skipped = false
+        if (now - store.lastAttempt in 0 until pause) { skipped = true; return@locked }
         store.lastAttempt = now
 
         val full = manual || !store.initialized || now - store.lastFull !in 0 until 60 * 60_000L
@@ -196,7 +201,10 @@ object Sync {
             else -> old?.changed ?: emptySet()
         }
         store.put(date, day.copy(changed = changed))
-        if (event != Mark.NONE) Notes.show(context, date, day.mark, silent = false)
+        if (event != Mark.NONE) {
+            changes.add((if (event == Mark.NEW) "новое " else "изменено ") + date.text("d MMM"))
+            Notes.show(context, date, day.mark, silent = false)
+        }
     }
 
     fun seen(context: Context, date: LocalDate) {
