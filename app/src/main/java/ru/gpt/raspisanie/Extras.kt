@@ -13,7 +13,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -198,44 +201,63 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
     }
 }
 
-/** Расписание преподавателя собирается из расписаний групп: у них нужный нам запрос сайт точно принимает. */
+/**
+ * Расписание преподавателя собирается из расписаний групп (запрос по преподавателю сайт не принимает).
+ * Один проход по группам даёт расписание сразу ВСЕХ преподавателей на этот день, поэтому смена преподавателя мгновенна.
+ */
 object TeacherScan {
     private val mutex = kotlinx.coroutines.sync.Mutex()
-    private val cache = HashMap<String, Pair<Long, TeacherSchedule>>()
+    private val cache = HashMap<LocalDate, Pair<Long, Map<String, List<TeacherPair>>>>()
     private var groups: List<Group>? = null
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetter() }
 
     suspend fun load(store: Store, name: String, date: LocalDate, progress: (String) -> Unit): TeacherSchedule = mutex.withLock {
-        val key = "$name|$date"
-        cache[key]?.let { if (System.currentTimeMillis() - it.first < 30 * 60_000L) return@withLock it.second }
+        val now = System.currentTimeMillis()
+        val hit = cache[date]?.takeIf { date < LocalDate.now() || now - it.first < 30 * 60_000L }
+        val index = hit?.second ?: scan(store, date, progress).also { cache[date] = now to it }
+        TeacherSchedule(index[norm(name)].orEmpty(), emptyList())
+    }
+
+    private suspend fun scan(store: Store, date: LocalDate, progress: (String) -> Unit): Map<String, List<TeacherPair>> =
         withContext(Dispatchers.IO) {
             val list = groups ?: Parser.groups(Site.page()).also { groups = it }
             val format = store.format ?: Site.formats.first()
-            val found = linkedMapOf<Triple<Int, String, String>, MutableList<String>>()
-            var failed = 0
-            list.forEachIndexed { i, group ->
-                progress("Ищу по группам: ${i + 1} из ${list.size}")
-                try {
-                    Parser.day(Site.day(group.id, date, format)).forEach { para ->
-                        para.lessons.filter { norm(it.teacher) == norm(name) }.forEach { lesson ->
-                            found.getOrPut(Triple(para.number, lesson.subject, lesson.room)) { mutableListOf() }.add(group.name)
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            val done = java.util.concurrent.atomic.AtomicInteger()
+            val failed = java.util.concurrent.atomic.AtomicInteger()
+            val results = kotlinx.coroutines.coroutineScope {
+                list.map { group ->
+                    async {
+                        gate.withPermit {
+                            val pairs = try {
+                                Parser.day(Site.day(group.id, date, format))
+                            } catch (e: ParseException) {
+                                emptyList() // у группы нет данных на этот день
+                            } catch (e: java.io.IOException) {
+                                if (failed.incrementAndGet() > 5) throw e
+                                emptyList()
+                            }
+                            progress("Ищу по группам: ${done.incrementAndGet()} из ${list.size}")
+                            kotlinx.coroutines.delay(100)
+                            group.name to pairs
                         }
                     }
-                } catch (e: ParseException) {
-                    // у группы нет данных на этот день
-                } catch (e: java.io.IOException) {
-                    failed++
-                    if (failed > 5) throw e
+                }.awaitAll()
+            }
+            val byTeacher = HashMap<String, LinkedHashMap<Triple<Int, String, String>, MutableList<String>>>()
+            for ((groupName, pairs) in results) for (para in pairs) for (lesson in para.lessons) {
+                val key = norm(lesson.teacher)
+                if (key.isEmpty()) continue
+                byTeacher.getOrPut(key) { LinkedHashMap() }
+                    .getOrPut(Triple(para.number, lesson.subject, lesson.room)) { mutableListOf() }.add(groupName)
+            }
+            byTeacher.mapValues { (_, found) ->
+                found.entries.groupBy { it.key.first }.toSortedMap().map { (number, items) ->
+                    TeacherPair(number, items.map { TeacherEntry(it.key.second, it.key.third, it.value.distinct()) })
                 }
-                kotlinx.coroutines.delay(150)
             }
-            val pairs = found.entries.groupBy { it.key.first }.toSortedMap().map { (number, items) ->
-                TeacherPair(number, items.map { TeacherEntry(it.key.second, it.key.third, it.value.distinct()) })
-            }
-            TeacherSchedule(pairs, emptyList()).also { cache[key] = System.currentTimeMillis() to it }
         }
-    }
 }
 
 @Composable
