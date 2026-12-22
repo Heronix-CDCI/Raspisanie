@@ -359,12 +359,12 @@ fun StatsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
         ExtraHeader("Статистика", onBack)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0 to "Неделя", 1 to "Прошлая", 2 to "Месяц", 3 to "С сентября").forEach { (key, label) ->
+            listOf(0 to "Неделя", 1 to "Прошлая", 2 to "Месяц", 3 to "Весь год").forEach { (key, label) ->
                 FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
             }
         }
         Text("${from.text("d MMMM")} – ${to.text("d MMMM")}", Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant)
-        if (busy) Text(if (range == 3) "Подгружаю прошедшие дни с сентября, это разовая загрузка на пару минут…" else "Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = colors.primary)
+        if (busy) Text(if (range == 3) "Подгружаю прошедшие дни учебного года, это разовая загрузка на пару минут…" else "Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = colors.primary)
 
         // Две крупные плитки разного цвета: пары и часы не сливаются
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

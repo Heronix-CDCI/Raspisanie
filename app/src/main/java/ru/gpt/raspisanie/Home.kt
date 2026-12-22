@@ -117,6 +117,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
     val visible = isResumed()
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var refreshing by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<android.widget.Toast?>(null) }
 
     fun go(date: LocalDate, smooth: Boolean = true) {
         scope.launch {
@@ -228,7 +229,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
-                scope.launch {
+                if (!refreshing) scope.launch {
                     refreshing = true
                     Sync.start(context, manual = true).join()
                     val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Updater.check(context, force = true) }
@@ -245,7 +246,8 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                         problem != null -> "Обновление приложения проверить не удалось"
                         else -> "Приложение последней версии"
                     }
-                    android.widget.Toast.makeText(context, "$schedule. $app", android.widget.Toast.LENGTH_LONG).show()
+                    toast?.cancel() // одно сообщение вместо очереди
+                    toast = android.widget.Toast.makeText(context, "$schedule. $app", android.widget.Toast.LENGTH_SHORT).also { it.show() }
                 }
             },
             modifier = Modifier.weight(1f),
