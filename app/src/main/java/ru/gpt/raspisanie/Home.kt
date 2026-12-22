@@ -117,6 +117,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
     val visible = isResumed()
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var refreshing by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<android.widget.Toast?>(null) }
 
     fun go(date: LocalDate, smooth: Boolean = true) {
@@ -148,6 +149,20 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
             delay(1500) // чтобы успеть увидеть метку
             Sync.seen(context, settled)
         }
+    }
+
+    if (picker) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = selected.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { picker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { go(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate(), false) }
+                    picker = false
+                }) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { picker = false }) { Text("Отмена") } },
+        ) { DatePicker(state = state) }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = if (classic) 12.dp else 16.dp)) {
@@ -192,8 +207,8 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
         }
 
         Row(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(selected.text("d MMMM"),
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }) {
+                Text(selected.text("d MMMM") + " ▾",
                     style = if (classic) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
                 val name = selected.text("EEEE").replaceFirstChar { it.uppercase() }
