@@ -34,8 +34,8 @@ fun SnowLayer(modifier: Modifier, dark: Boolean) {
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(48000, easing = LinearEasing)), label = "t")
     val flakes = remember {
         val r = java.util.Random(11)
-        List(20) {
-            Flake(r.nextFloat(), r.nextFloat(), 0.8f + r.nextFloat() * 1.3f, 0.10f + r.nextFloat() * 0.20f,
+        List(32) {
+            Flake(r.nextFloat(), r.nextFloat(), 1.1f + r.nextFloat() * 1.8f, 0.20f + r.nextFloat() * 0.25f,
                 3 + r.nextInt(5), 1 + r.nextInt(3), r.nextFloat(), 0.008f + r.nextFloat() * 0.02f)
         }
     }
@@ -53,45 +53,70 @@ fun SnowLayer(modifier: Modifier, dark: Boolean) {
 
 private val bulbs = listOf(Color(0xFFFF4D4D), Color(0xFFFFC857), Color(0xFF4DD66B), Color(0xFF4DA6FF))
 
+private val wireColor = Color(0xFF5E9A6B)
+
 /**
- * Гирлянда под лентой недели: три провиса, каждый на два дня (Пн-Вт, Ср-Чт, Пт-Сб).
- * Лампочки свисают на коротких патронах, мигают волной и тихо светятся.
+ * Гирлянда под лентой недели: на каждый день (Пн-Сб) своё провисание с крупной свисающей лампочкой,
+ * между ними на проводе мелкие огоньки. Цвета плавно переливаются, а вспышки у каждой лампочки в разное время.
  */
 @Composable
 fun Garland(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "garland")
-    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Canvas(modifier.fillMaxWidth().height(40.dp)) {
-        val swags = 3
-        val perSwag = 5
-        val w = size.width / swags
+    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    val rnd = remember {
+        val r = java.util.Random(7)
+        List(18) { floatArrayOf(r.nextFloat(), 1f + r.nextInt(2), r.nextFloat(), 2f + r.nextInt(3)) }
+    }
+    Canvas(modifier.fillMaxWidth().height(42.dp)) {
+        val days = 6
+        val w = size.width / days
         val top = 3.dp.toPx()
-        val sag = 15.dp.toPx()
-        val wireColor = Color(0xFF6FA07A)
-        for (s in 0 until swags) {
-            val x0 = w * s
-            val x1 = w * (s + 1)
+        val sag = 11.dp.toPx()
+        val time = t
+
+        fun tone(i: Int): Pair<Color, Float> {
+            val q = rnd[i]
+            val mix = 0.5f + 0.5f * sin(2.0 * PI * (q[1] * time + q[0])).toFloat()
+            val color = androidx.compose.ui.graphics.lerp(bulbs[i % 4], bulbs[(i + 1 + i / 4) % 4], mix)
+            val flash = sin(2.0 * PI * (q[3] * time + q[2])).toFloat().coerceAtLeast(0f)
+            val f = flash * flash * flash * flash
+            return color to (0.62f + 0.38f * f)
+        }
+
+        for (d in 0 until days) {
+            val x0 = w * d
+            val x1 = w * (d + 1)
             val xm = (x0 + x1) / 2
             val wire = Path().apply {
                 moveTo(x0, top)
                 quadraticTo(xm, top + sag * 2, x1, top)
             }
-            drawPath(wire, wireColor, style = Stroke(width = 1.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            for (i in 0 until perSwag) {
-                val u = (i + 0.5f) / perSwag
+            drawPath(wire, wireColor, style = Stroke(width = 1.3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+
+            // мелкие огоньки на проводе
+            for ((n, u) in listOf(0.22f, 0.78f).withIndex()) {
                 val px = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * xm + u * u * x1
                 val py = (1 - u) * (1 - u) * top + 2 * (1 - u) * u * (top + sag * 2) + u * u * top
-                val index = s * perSwag + i
-                val color = bulbs[index % bulbs.size]
-                val glow = 0.55f + 0.45f * sin(2.0 * PI * (t - index * 0.07)).toFloat()
-                val by = py + 7.dp.toPx()
-                drawLine(Color(0xFF3F5F47), Offset(px, py), Offset(px, py + 3.dp.toPx()), strokeWidth = 2.dp.toPx())
-                drawCircle(color.copy(alpha = 0.20f * glow), radius = 8.dp.toPx(), center = Offset(px, by))
-                drawCircle(color.copy(alpha = 0.60f + 0.40f * glow), radius = 3.4.dp.toPx(), center = Offset(px, by))
-                drawCircle(Color.White.copy(alpha = 0.45f * glow), radius = 1.1.dp.toPx(), center = Offset(px - 1.dp.toPx(), by - 1.2.dp.toPx()))
+                val (c, a) = tone(d * 3 + 1 + n)
+                drawCircle(c.copy(alpha = 0.18f * a), radius = 5.dp.toPx(), center = Offset(px, py + 2.dp.toPx()))
+                drawCircle(c.copy(alpha = a), radius = 2.2.dp.toPx(), center = Offset(px, py + 2.dp.toPx()))
             }
-            drawCircle(wireColor, radius = 2.2.dp.toPx(), center = Offset(x0, top))
+
+            // крупная лампочка дня в самой нижней точке
+            val (c, a) = tone(d * 3)
+            val bx = xm
+            val capY = top + sag
+            val cy = capY + 10.dp.toPx()
+            drawCircle(c.copy(alpha = 0.22f * a), radius = 13.dp.toPx(), center = Offset(bx, cy))
+            drawCircle(c.copy(alpha = 0.16f * a), radius = 9.dp.toPx(), center = Offset(bx, cy))
+            drawRoundRect(Color(0xFF8A8F98), topLeft = Offset(bx - 2.2.dp.toPx(), capY), size = androidx.compose.ui.geometry.Size(4.4.dp.toPx(), 4.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+            drawOval(c.copy(alpha = 0.55f + 0.45f * a), topLeft = Offset(bx - 4.dp.toPx(), cy - 4.5.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(8.dp.toPx(), 10.dp.toPx()))
+            drawOval(Color.White.copy(alpha = 0.55f * a), topLeft = Offset(bx - 2.6.dp.toPx(), cy - 3.2.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(2.2.dp.toPx(), 3.6.dp.toPx()))
+            drawCircle(wireColor, radius = 2.dp.toPx(), center = Offset(x0, top))
         }
-        drawCircle(wireColor, radius = 2.2.dp.toPx(), center = Offset(size.width, top))
+        drawCircle(wireColor, radius = 2.dp.toPx(), center = Offset(size.width, top))
     }
 }
