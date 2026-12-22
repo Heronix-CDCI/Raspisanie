@@ -279,7 +279,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
                         checking = false
                     }
                 }) { Text(if (checking) "Проверяю…" else "Проверить обновления") }
-                if (newer) FilledTonalButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(store.updateUrl))) }) {
+                if (newer) FilledTonalButton(onClick = { Updater.act(context) }) {
                     Text("Скачать ${store.updateVersion}")
                 }
             }

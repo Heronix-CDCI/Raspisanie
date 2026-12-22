@@ -185,8 +185,6 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
             NewHeader(group?.name ?: "", busy, onGroup, onSettings, onTeachers, onStats)
         }
 
-        if (holiday) Garland(Modifier.padding(top = 4.dp))
-
         // Крупный системный шрифт не должен ломать узкую полосу дней
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, min(density.fontScale, 1.1f))) {
@@ -200,8 +198,10 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     }
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
+                if (holiday) Garland(Modifier.padding(horizontal = 24.dp))
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(76.dp).weekSwipe(epoch0(selected), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
+                Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(76.dp).weekSwipe(epoch0(selected), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
                     for (i in 0L..5L) {
                         val date = start.plusDays(i)
@@ -210,6 +210,8 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     }
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
+                }
+                if (holiday) Garland(Modifier.padding(horizontal = 24.dp))
             }
         }
 
@@ -231,17 +233,6 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
             }
         }
 
-        val update = remember(version) { store.updateVersion }
-        if (update.isNotEmpty() && Updater.newer(update, BuildConfig.VERSION_NAME)) {
-            Surface(
-                onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(store.updateUrl))) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Text("Вышла версия $update. Нажмите, чтобы скачать, затем откройте файл и установите.",
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            }
-        }
         val error = remember(version) { store.error }
         if (error.isNotEmpty()) {
             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
@@ -294,6 +285,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 }
             }
         }
+        UpdateBanner()
     }
 }
 
@@ -308,6 +300,36 @@ private fun share(context: Context, group: String, date: LocalDate, day: Day, be
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, "$group, ${date.text("EEEE, d MMMM")}\n$lines")
     context.startActivity(Intent.createChooser(send, "Поделиться расписанием"))
+}
+
+@Composable
+private fun UpdateBanner() {
+    val context = LocalContext.current
+    val store = remember { Store.get(context) }
+    val version by store.version.collectAsState()
+    val ui by Updater.ui.collectAsState()
+    val remote = remember(version) { store.updateVersion }
+    if (!Updater.newer(remote, BuildConfig.VERSION_NAME)) return
+    val ready = ui.phase == 2 || Updater.readyFile(context) != null
+    val title = when {
+        ui.phase == 1 -> "Скачиваю версию $remote… ${ui.progress}%"
+        ui.phase == 3 -> "Не удалось скачать. Нажмите, чтобы повторить"
+        ready -> "Версия $remote скачана. Нажмите, чтобы установить"
+        else -> "Вышла версия $remote. Нажмите, чтобы скачать"
+    }
+    Surface(
+        onClick = { Updater.act(context) },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(18.dp), color = Color(0xFF2E7D32), contentColor = Color.White,
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            if (ui.phase == 1) {
+                LinearProgressIndicator(progress = { ui.progress / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    color = Color.White, trackColor = Color(0x55FFFFFF))
+            }
+        }
+    }
 }
 
 /** Лента недели листается пальцем: влево это следующая неделя, вправо предыдущая. */

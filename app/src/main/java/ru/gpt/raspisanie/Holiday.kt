@@ -34,8 +34,8 @@ fun SnowLayer(modifier: Modifier, dark: Boolean) {
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(48000, easing = LinearEasing)), label = "t")
     val flakes = remember {
         val r = java.util.Random(11)
-        List(34) {
-            Flake(r.nextFloat(), r.nextFloat(), 1.2f + r.nextFloat() * 2.2f, 0.35f + r.nextFloat() * 0.5f,
+        List(20) {
+            Flake(r.nextFloat(), r.nextFloat(), 0.8f + r.nextFloat() * 1.3f, 0.10f + r.nextFloat() * 0.20f,
                 3 + r.nextInt(5), 1 + r.nextInt(3), r.nextFloat(), 0.008f + r.nextFloat() * 0.02f)
         }
     }
@@ -53,28 +53,45 @@ fun SnowLayer(modifier: Modifier, dark: Boolean) {
 
 private val bulbs = listOf(Color(0xFFFF4D4D), Color(0xFFFFC857), Color(0xFF4DD66B), Color(0xFF4DA6FF))
 
-/** Тонкая гирлянда над лентой недели: лёгкий провис провода и маленькие лампочки, плавно мигающие. */
+/**
+ * Гирлянда под лентой недели: три провиса, каждый на два дня (Пн-Вт, Ср-Чт, Пт-Сб).
+ * Лампочки свисают на коротких патронах, мигают волной и тихо светятся.
+ */
 @Composable
 fun Garland(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "garland")
-    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Canvas(modifier.fillMaxWidth().height(16.dp)) {
-        val count = 12
-        val dx = size.width / count
-        val top = 1.dp.toPx()
-        val sag = 4.dp.toPx()
-        val wire = Path().apply {
-            moveTo(0f, top)
-            for (i in 0 until count) quadraticTo(dx * i + dx / 2, top + sag * 2, dx * (i + 1), top)
+    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    Canvas(modifier.fillMaxWidth().height(40.dp)) {
+        val swags = 3
+        val perSwag = 5
+        val w = size.width / swags
+        val top = 3.dp.toPx()
+        val sag = 15.dp.toPx()
+        val wireColor = Color(0xFF6FA07A)
+        for (s in 0 until swags) {
+            val x0 = w * s
+            val x1 = w * (s + 1)
+            val xm = (x0 + x1) / 2
+            val wire = Path().apply {
+                moveTo(x0, top)
+                quadraticTo(xm, top + sag * 2, x1, top)
+            }
+            drawPath(wire, wireColor, style = Stroke(width = 1.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            for (i in 0 until perSwag) {
+                val u = (i + 0.5f) / perSwag
+                val px = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * xm + u * u * x1
+                val py = (1 - u) * (1 - u) * top + 2 * (1 - u) * u * (top + sag * 2) + u * u * top
+                val index = s * perSwag + i
+                val color = bulbs[index % bulbs.size]
+                val glow = 0.55f + 0.45f * sin(2.0 * PI * (t - index * 0.07)).toFloat()
+                val by = py + 7.dp.toPx()
+                drawLine(Color(0xFF3F5F47), Offset(px, py), Offset(px, py + 3.dp.toPx()), strokeWidth = 2.dp.toPx())
+                drawCircle(color.copy(alpha = 0.20f * glow), radius = 8.dp.toPx(), center = Offset(px, by))
+                drawCircle(color.copy(alpha = 0.60f + 0.40f * glow), radius = 3.4.dp.toPx(), center = Offset(px, by))
+                drawCircle(Color.White.copy(alpha = 0.45f * glow), radius = 1.1.dp.toPx(), center = Offset(px - 1.dp.toPx(), by - 1.2.dp.toPx()))
+            }
+            drawCircle(wireColor, radius = 2.2.dp.toPx(), center = Offset(x0, top))
         }
-        drawPath(wire, Color(0xFF5E8F68), style = Stroke(width = 1.dp.toPx()))
-        for (i in 0 until count) {
-            val cx = dx * i + dx / 2
-            val cy = top + sag + 3.dp.toPx()
-            val glow = 0.6f + 0.4f * sin(2.0 * PI * (t * 2 + i * 0.27)).toFloat()
-            val c = bulbs[i % bulbs.size]
-            drawCircle(c.copy(alpha = 0.18f * glow), radius = 5.dp.toPx(), center = Offset(cx, cy))
-            drawCircle(c.copy(alpha = 0.55f + 0.45f * glow), radius = 2.2.dp.toPx(), center = Offset(cx, cy))
-        }
+        drawCircle(wireColor, radius = 2.2.dp.toPx(), center = Offset(size.width, top))
     }
 }

@@ -177,6 +177,10 @@ class Store private constructor(context: Context) {
         else -> false
     }
 
+    var downloadedVersion: String
+        get() = p.getString("downloadedVersion", "") ?: ""
+        set(v) = edit { putString("downloadedVersion", v) }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }
