@@ -4,7 +4,16 @@ import androidx.activity.compose.BackHandler
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -308,6 +317,12 @@ private fun mergeName(subject: String, rules: List<List<String>>): String {
     return subject
 }
 
+private fun resolve(name: String, aliases: Map<String, String>): String {
+    var x = name
+    repeat(6) { x = aliases[x] ?: return x }
+    return x
+}
+
 private data class Stats(val rows: List<Pair<String, Int>>, val days: Int, val missing: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -331,6 +346,8 @@ fun StatsScreen(onBack: () -> Unit) {
 
     val stats = remember(version, range) {
         val counts = linkedMapOf<String, Int>()
+        val aliases = store.aliases()
+        val hiddenSet = store.hiddenStats()
         val rules = store.mergeRules.lines().map { line -> line.split('+').map { it.trim() }.filter { it.isNotEmpty() } }.filter { it.size >= 2 }
         var days = 0; var missing = 0
         var day = from
@@ -341,7 +358,7 @@ fun StatsScreen(onBack: () -> Unit) {
                 else if (item.published) {
                     days++
                     item.pairs.forEach { pair ->
-                        pair.lessons.map { mergeName(it.subject.trim(), rules) }.filter { it.isNotEmpty() }.toSet().forEach { name ->
+                        pair.lessons.map { resolve(mergeName(it.subject.trim(), rules), aliases) }.filter { it.isNotEmpty() && it !in hiddenSet }.toSet().forEach { name ->
                             counts[name] = (counts[name] ?: 0) + 1
                         }
                     }
@@ -353,8 +370,93 @@ fun StatsScreen(onBack: () -> Unit) {
     }
     val colors = MaterialTheme.colorScheme
     val dark = isDark()
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    var dragName by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var pointer by remember { mutableStateOf(Offset.Zero) }
+    var overName by remember { mutableStateOf<String?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var pickFor by remember { mutableStateOf<String?>(null) }
+    var mergePair by remember { mutableStateOf<Pair<String, String>?>(null) }
     val total = stats.rows.sumOf { it.second }
     val top = stats.rows.maxOfOrNull { it.second } ?: 1
+
+
+    menuFor?.let { name ->
+        AlertDialog(
+            onDismissRequest = { menuFor = null },
+            title = { Text(name) },
+            text = {
+                Column {
+                    listOf("Копировать название", "Объединить с…", "Скрыть из статистики").forEachIndexed { i, label ->
+                        Text(label, Modifier.fillMaxWidth().clickable {
+                            menuFor = null
+                            when (i) {
+                                0 -> {
+                                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Предмет", name))
+                                    android.widget.Toast.makeText(context, "Скопировано", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                1 -> pickFor = name
+                                else -> store.hideStat(name)
+                            }
+                        }.padding(vertical = 14.dp), style = MaterialTheme.typography.titleMedium,
+                            color = if (i == 2) colors.error else colors.onSurface)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Закрыть") } },
+        )
+    }
+    pickFor?.let { from ->
+        AlertDialog(
+            onDismissRequest = { pickFor = null },
+            title = { Text("Объединить «$from» с…") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    stats.rows.map { it.first }.filter { it != from }.forEach { other ->
+                        Text(other, Modifier.fillMaxWidth().clickable { pickFor = null; mergePair = from to other }.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyLarge)
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickFor = null }) { Text("Отмена") } },
+        )
+    }
+    mergePair?.let { (a, b) ->
+        var choice by remember(a, b) { mutableStateOf(b) }
+        var custom by remember(a, b) { mutableStateOf("") }
+        val sum = (stats.rows.find { it.first == a }?.second ?: 0) + (stats.rows.find { it.first == b }?.second ?: 0)
+        AlertDialog(
+            onDismissRequest = { mergePair = null },
+            title = { Text("Сложить часы: $sum п. · ${sum * 2} ч") },
+            text = {
+                Column {
+                    Text("Какое название оставить?", color = colors.onSurfaceVariant)
+                    listOf(b, a).forEach { option ->
+                        Row(Modifier.fillMaxWidth().clickable { choice = option }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = choice == option, onClick = { choice = option })
+                            Text(option, Modifier.weight(1f))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { choice = "" }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = choice == "", onClick = { choice = "" })
+                        Text("Своё название")
+                    }
+                    if (choice == "") {
+                        OutlinedTextField(custom, { custom = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Например: Практика") })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = choice != "" || custom.isNotBlank(), onClick = {
+                    store.mergeStats(a, b, if (choice == "") custom.trim() else choice)
+                    mergePair = null
+                }) { Text("Объединить") }
+            },
+            dismissButton = { TextButton(onClick = { mergePair = null }) { Text("Отмена") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
         ExtraHeader("Статистика", onBack)
@@ -386,7 +488,38 @@ fun StatsScreen(onBack: () -> Unit) {
             if (stats.rows.isEmpty()) Text("Нет данных за этот период", color = colors.onSurfaceVariant)
             stats.rows.forEach { (name, pairs) ->
                 val tint = subjectColor(name, dark)
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer) {
+                val dragging = dragName == name
+                Surface(
+                    modifier = Modifier.fillMaxWidth()
+                        .onGloballyPositioned { bounds[name] = it.boundsInRoot() }
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer {
+                            if (dragging) { translationX = dragOffset.x; translationY = dragOffset.y; scaleX = 1.03f; scaleY = 1.03f; alpha = 0.92f }
+                        }
+                        .pointerInput(name) {
+                            var moved = 0f
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { start ->
+                                    dragName = name; dragOffset = Offset.Zero; moved = 0f
+                                    pointer = (bounds[name]?.topLeft ?: Offset.Zero) + start
+                                },
+                                onDrag = { change, delta ->
+                                    change.consume()
+                                    dragOffset += delta; pointer += delta; moved += delta.getDistance()
+                                    overName = bounds.entries.firstOrNull { it.key != name && it.value.contains(pointer) }?.key
+                                },
+                                onDragEnd = {
+                                    val target = overName
+                                    if (target != null) mergePair = name to target else if (moved < 16f) menuFor = name
+                                    dragName = null; dragOffset = Offset.Zero; overName = null
+                                },
+                                onDragCancel = { dragName = null; dragOffset = Offset.Zero; overName = null },
+                            )
+                        },
+                    shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer,
+                    border = if (overName == name) BorderStroke(3.dp, colors.primary) else null,
+                    shadowElevation = if (dragging) 12.dp else 0.dp,
+                ) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -403,14 +536,13 @@ fun StatsScreen(onBack: () -> Unit) {
                 }
             }
         }
-        var rules by remember { mutableStateOf(store.mergeRules) }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Объединить предметы", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text("Если один предмет поделён на подгруппы, впишите названия через плюс. Каждое правило с новой строки.",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                OutlinedTextField(rules, { rules = it; store.mergeRules = it }, Modifier.fillMaxWidth(), minLines = 2,
-                    placeholder = { Text("Интернет вещей + 3D моделирование") })
+        if (stats.rows.isNotEmpty()) {
+            Text("Удерживайте предмет: меню (копировать, объединить, скрыть). Перетащите его на другой, чтобы сложить часы.",
+                Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        if (store.hiddenStats().isNotEmpty() || store.aliases().isNotEmpty()) {
+            TextButton(onClick = { store.resetStatEdits() }) {
+                Text("Скрыто: ${store.hiddenStats().size}, объединено: ${store.aliases().size}. Сбросить всё")
             }
         }
         Text("Пара = 2 академических часа. Дней с расписанием: ${stats.days}." +

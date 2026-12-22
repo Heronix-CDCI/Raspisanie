@@ -125,6 +125,39 @@ class Store private constructor(context: Context) {
         get() = p.getInt("teacherVariant", -1)
         set(v) = edit { putInt("teacherVariant", v) }
 
+    private var statAliasesRaw: String
+        get() = p.getString("statAliases", "{}") ?: "{}"
+        set(v) = edit { putString("statAliases", v) }
+
+    /** Объединения предметов в статистике: название -> название, которое осталось. */
+    fun aliases(): Map<String, String> = runCatching {
+        val o = JSONObject(statAliasesRaw)
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+
+    fun hiddenStats(): Set<String> = runCatching {
+        val a = JSONArray(p.getString("statHidden", "[]") ?: "[]")
+        (0 until a.length()).map { a.getString(it) }.toSet()
+    }.getOrDefault(emptySet())
+
+    /** Складывает предметы a и b в один с названием keep. */
+    fun mergeStats(a: String, b: String, keep: String) {
+        val m = aliases().toMutableMap()
+        for (k in m.keys.toList()) if (m[k] == a || m[k] == b) m[k] = keep
+        if (a != keep) m[a] = keep
+        if (b != keep) m[b] = keep
+        m.remove(keep)
+        val hidden = hiddenStats() - a - b
+        edit {
+            putString("statAliases", JSONObject(m as Map<*, *>).toString())
+            putString("statHidden", JSONArray(hidden.toList()).toString())
+        }
+    }
+
+    fun hideStat(name: String) = edit { putString("statHidden", JSONArray((hiddenStats() + name).toList()).toString()) }
+
+    fun resetStatEdits() = edit { putString("statAliases", "{}"); putString("statHidden", "[]") }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

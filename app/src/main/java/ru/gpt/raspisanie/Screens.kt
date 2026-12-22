@@ -266,6 +266,26 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
                     .setPrimaryClip(ClipData.newPlainText("Диагностика", report))
             }) { Text("Скопировать") }
         }
+        Section("Что нового") {
+            listOf(
+                "0.6.0" to "Статистика: удерживайте предмет (копировать, объединить, скрыть), перетаскивание для объединения",
+                "0.5.7" to "Календарь по нажатию на дату",
+                "0.5.6" to "Вкладка «Весь год», одно сообщение после обновления",
+                "0.5.5" to "Статистика за весь учебный год",
+                "0.5.4" to "Быстрые преподаватели",
+                "0.5.3" to "Преподаватели из расписаний групп, итог проверки после «потянуть вниз»",
+                "0.5.2" to "Проверка обновлений через github.com",
+                "0.5.0" to "Статистика, преподаватели, умная проверка",
+                "0.4.0" to "Подсказка о новой версии внутри приложения",
+                "0.3.x" to "Цвета, заметки к парам, надёжнее фоновая проверка",
+                "0.2.0" to "Новый интерфейс, свайп по дням",
+            ).forEach { (v, text) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(v, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         Text("Версия ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
