@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -133,7 +135,7 @@ private fun TeacherDayView(id: String, name: String, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         ExtraHeader(name, onBack)
-        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(64.dp).weekSwipe(selected.toEpochDay(), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(24.dp).fillMaxHeight().clickable { go(selected.minusWeeks(1), false) }, Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя")
             }
@@ -371,6 +373,9 @@ fun StatsScreen(onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = isDark()
     val bounds = remember { mutableStateMapOf<String, Rect>() }
+    val scroll = rememberScrollState()
+    var viewport by remember { mutableStateOf(Rect.Zero) }
+    val density = LocalDensity.current
     var dragName by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
@@ -381,6 +386,34 @@ fun StatsScreen(onBack: () -> Unit) {
     val total = stats.rows.sumOf { it.second }
     val top = stats.rows.maxOfOrNull { it.second } ?: 1
 
+
+    // Тянем карточку к верхнему или нижнему краю: список сначала едет медленно, потом всё быстрее
+    LaunchedEffect(dragName) {
+        if (dragName == null) return@LaunchedEffect
+        val zone = with(density) { 110.dp.toPx() }
+        var held = 0f
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val ms = (now - last) / 1_000_000f
+            last = now
+            val top = viewport.top + zone
+            val bottom = viewport.bottom - zone
+            val dir = if (pointer.y < top) -1 else if (pointer.y > bottom) 1 else 0
+            if (dir == 0) {
+                held = 0f
+            } else {
+                held += ms
+                val depth = (if (dir < 0) (top - pointer.y) else (pointer.y - bottom)) / zone
+                val ramp = (held / 1400f).coerceIn(0f, 1f)
+                val speed = (3f + 34f * ramp * ramp) * (0.4f + 0.6f * depth.coerceIn(0f, 1f))
+                val consumed = scroll.scrollBy(dir * speed * ms / 16f)
+                dragOffset += Offset(0f, consumed) // карточка остаётся под пальцем
+                val current = dragName
+                overName = bounds.entries.firstOrNull { it.key != current && it.value.contains(pointer) }?.key
+            }
+        }
+    }
 
     menuFor?.let { name ->
         AlertDialog(
@@ -458,7 +491,7 @@ fun StatsScreen(onBack: () -> Unit) {
         )
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().onGloballyPositioned { viewport = it.boundsInRoot() }.padding(horizontal = 12.dp).verticalScroll(scroll)) {
         ExtraHeader("Статистика", onBack)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "Неделя", 1 to "Прошлая", 2 to "Месяц", 3 to "Весь год").forEach { (key, label) ->

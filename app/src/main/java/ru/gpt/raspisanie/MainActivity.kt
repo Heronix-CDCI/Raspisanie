@@ -13,6 +13,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
@@ -75,25 +77,31 @@ class MainActivity : ComponentActivity() {
         val wallpaper = remember(version) { store.wallpaperColors }
         val black = remember(version) { store.black }
 
+        val holiday = remember(version) { store.holidayActive() }
+
         AppTheme(dark, hue, wallpaper, black) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.safeDrawingPadding()) {
-                    BackHandler(screen != "home") { screen = "home" }
-                    when {
-                        group == null -> GroupScreen(onDone = { screen = "home" }, onBack = null)
-                        screen == "groups" -> GroupScreen(onDone = { screen = "home" }, onBack = { screen = "home" })
-                        screen == "teachers" -> TeacherScreen(onBack = { screen = "home" })
-                        screen == "stats" -> StatsScreen(onBack = { screen = "home" })
-                        screen == "settings" -> SettingsScreen(onBack = { screen = "home" }, onGroup = { screen = "groups" })
-                        else -> HomeScreen(
-                            requested = date,
-                            onRequestedShown = { requested.value = null },
-                            onGroup = { screen = "groups" },
-                            onSettings = { screen = "settings" },
-                            onTeachers = { screen = "teachers" },
-                            onStats = { screen = "stats" },
-                        )
+                    if (holiday) SnowLayer(Modifier.fillMaxSize(), dark)
+                    Box(Modifier.fillMaxSize().padding(top = if (holiday) 24.dp else 0.dp)) {
+                        BackHandler(screen != "home") { screen = "home" }
+                        when {
+                            group == null -> GroupScreen(onDone = { screen = "home" }, onBack = null)
+                            screen == "groups" -> GroupScreen(onDone = { screen = "home" }, onBack = { screen = "home" })
+                            screen == "teachers" -> TeacherScreen(onBack = { screen = "home" })
+                            screen == "stats" -> StatsScreen(onBack = { screen = "home" })
+                            screen == "settings" -> SettingsScreen(onBack = { screen = "home" }, onGroup = { screen = "groups" })
+                            else -> HomeScreen(
+                                requested = date,
+                                onRequestedShown = { requested.value = null },
+                                onGroup = { screen = "groups" },
+                                onSettings = { screen = "settings" },
+                                onTeachers = { screen = "teachers" },
+                                onStats = { screen = "stats" },
+                            )
+                        }
                     }
+                    if (holiday) Garland(Modifier.align(Alignment.TopCenter))
                 }
             }
         }

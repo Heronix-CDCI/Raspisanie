@@ -39,16 +39,24 @@ object Notes {
     fun show(context: Context, date: LocalDate, mark: Mark, silent: Boolean, example: Boolean = false) {
         if (!allowed(context) || (!example && !Store.get(context).notify)) return
         val title = if (mark == Mark.NEW) "Новое расписание" else "Расписание изменилось"
+        val text = if (example) "Это пример уведомления" else Store.get(context).group?.name
+        val fest = Store.get(context).holidayActive()
         val note = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_note)
-            .setContentTitle("$title: ${date.text("d MMMM")}")
-            .setContentText(if (example) "Это пример уведомления" else Store.get(context).group?.name)
+            .setContentTitle((if (fest) "🎄 " else "") + "$title: ${date.text("d MMMM")}")
+            .setContentText(text)
             .setContentIntent(open(context, date))
             .addAction(0, "Посмотреть", open(context, date))
             .setOngoing(!example)
             .setAutoCancel(example)
             .setOnlyAlertOnce(silent)
             .setSilent(silent)
+            .apply {
+                if (fest) {
+                    setColor(0xFFC62828.toInt())
+                    setStyle(NotificationCompat.BigTextStyle().bigText("${text ?: ""}\n🔴🟡🟢🔵🔴🟡🟢🔵🔴🟡🟢🔵"))
+                }
+            }
             .build()
         manager(context).notify(if (example) 1 else date.toEpochDay().toInt(), note)
     }

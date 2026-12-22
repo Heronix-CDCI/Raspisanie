@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,19 +96,38 @@ fun GroupScreen(onDone: () -> Unit, onBack: (() -> Unit)?) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            content()
+private fun Block(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+        Text(title.uppercase(), Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp)
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), content = content)
         }
     }
 }
 
+@Composable
+private fun Item(title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun Line() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Choice(options: List<Pair<Int, String>>, value: Int, onPick: (Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (key, label) ->
             FilterChip(selected = key == value, onClick = { onPick(key) }, label = { Text(label) })
         }
@@ -114,11 +135,57 @@ private fun Choice(options: List<Pair<Int, String>>, value: Int, onPick: (Int) -
 }
 
 @Composable
+private fun ChangeGroup(title: String, items: List<String>) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            items.forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WhatsNew(onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Что нового", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Версия ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ChangeGroup("Новое в этой версии", listOf(
+                "Ленту недели можно листать пальцем",
+                "Праздничный режим: снег и гирлянда, с выбором дат",
+                "Статистика: список сам прокручивается, когда тянешь предмет к краю",
+                "Настройки собраны по разделам, одна кнопка проверки обновлений",
+            ))
+            Text("Что умеет приложение", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            ChangeGroup("Расписание", listOf(
+                "Свайп по дням, календарь по нажатию на дату, кнопка «Сегодня»",
+                "Время пар, отсчёт до конца, отметка «изменено»",
+                "Заметки к парам, «Поделиться» днём",
+            ))
+            ChangeGroup("Уведомления", listOf(
+                "Новое и изменённое расписание, пока не посмотришь",
+                "Проверка в фоне, тихие часы по твоему выбору",
+            ))
+            ChangeGroup("Статистика", listOf(
+                "Пары и часы по предметам: неделя, месяц, весь год",
+                "Удержание предмета: копировать, объединить, скрыть",
+                "Перетаскивание одного предмета на другой складывает часы",
+            ))
+            ChangeGroup("Преподаватели", listOf("Пары преподавателя на любой день и группы, у которых он ведёт"))
+            ChangeGroup("Оформление", listOf("Два интерфейса, цвета на выбор, чёрный фон, тёмная тема"))
+            ChangeGroup("Обновления", listOf("Приложение само сообщает о новой версии и даёт скачать"))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
     val context = LocalContext.current
     val store = remember { Store.get(context) }
     val version by store.version.collectAsState()
-    val busy by Sync.busy.collectAsState()
     val scope = rememberCoroutineScope()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     fun askPermission() {
@@ -127,6 +194,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
     fun openSettings() {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
     }
+    val colors = MaterialTheme.colorScheme
     val notify = remember(version) { store.notify }
     val interval = remember(version) { store.interval }
     val theme = remember(version) { store.theme }
@@ -134,158 +202,194 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
     val night = remember(version) { store.nightPause }
     val error = remember(version) { store.error }
     val last = remember(version) { store.lastSync }
+    val hue = remember(version) { store.hue }
+    val black = remember(version) { store.black }
+    val holiday = remember(version) { store.holidayMode }
+    var checking by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf("") }
+    var news by remember { mutableStateOf(false) }
+    var diag by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(0) } // 1 начало праздника, 2 конец
+    val newer = Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME)
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
+    if (news) WhatsNew { news = false }
+    if (pickDate != 0) {
+        val initial = if (pickDate == 1) store.holidayFrom else store.holidayTo
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { pickDate = 0 },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { ms ->
+                        val day = Math.floorDiv(ms, 86_400_000L)
+                        if (pickDate == 1) store.holidayFrom = day else store.holidayTo = day
+                    }
+                    pickDate = 0
+                }) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { pickDate = 0 }) { Text("Отмена") } },
+        ) { DatePicker(state = state) }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp).verticalScroll(rememberScrollState())) {
         Header("Настройки", onBack)
-        Section("Группа") {
-            OutlinedButton(onClick = onGroup) { Text("${store.group?.name} — сменить") }
+
+        Surface(Modifier.fillMaxWidth().padding(bottom = 18.dp), shape = RoundedCornerShape(24.dp), color = colors.primaryContainer) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Моя группа", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                    Text(store.group?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black,
+                        color = colors.onPrimaryContainer)
+                }
+                FilledTonalButton(onClick = onGroup) { Text("Сменить") }
+            }
         }
-        Section("Уведомления") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Сообщать о новом расписании", Modifier.weight(1f))
+
+        Block("Обновления") {
+            Item(
+                "Приложение ${BuildConfig.VERSION_NAME}",
+                when {
+                    newer -> "Вышла версия ${store.updateVersion}"
+                    store.lastUpdateCheck > 0 -> "Это последняя версия"
+                    else -> "Ещё не проверялось"
+                },
+            ) { if (newer) Surface(shape = CircleShape, color = colors.error) { Text("NEW", Modifier.padding(horizontal = 10.dp, vertical = 3.dp), color = colors.onError, fontWeight = FontWeight.Bold) } }
+            Line()
+            Item("Расписание на сайте", "Последняя проверка: " + if (last == 0L) "ещё не было"
+                else android.text.format.DateFormat.format("dd.MM HH:mm", last).toString())
+            if (report.isNotEmpty()) Text(report, Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !checking, onClick = {
+                    scope.launch {
+                        checking = true
+                        Sync.start(context, manual = true).join()
+                        val problem = withContext(Dispatchers.IO) { Updater.check(context, force = true) }
+                        val schedule = when {
+                            store.error.isNotEmpty() -> "Расписание проверить не удалось"
+                            Sync.changes.isNotEmpty() -> "Расписание изменилось: " + Sync.changes.joinToString(", ")
+                            Sync.skipped -> "Расписание проверяли только что"
+                            else -> "На сайте без изменений"
+                        }
+                        val app = when {
+                            Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Вышла версия ${store.updateVersion}"
+                            problem != null -> "Обновление приложения проверить не удалось"
+                            else -> "Приложение последней версии"
+                        }
+                        report = "$schedule. $app"
+                        checking = false
+                    }
+                }) { Text(if (checking) "Проверяю…" else "Проверить обновления") }
+                if (newer) FilledTonalButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(store.updateUrl))) }) {
+                    Text("Скачать ${store.updateVersion}")
+                }
+            }
+            Line()
+            Item("Что нового", "Изменения и возможности приложения", onClick = { news = true }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+        }
+
+        Block("Уведомления") {
+            Item("Сообщать о новом расписании") {
                 Switch(checked = notify, onCheckedChange = {
                     store.notify = it
                     if (it) askPermission() else Notes.cancelAll(context)
                 })
             }
             if (notify && !Notes.allowed(context)) {
-                Text("Android запретил уведомления этому приложению.", color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { openSettings() }) { Text("Разрешить в настройках телефона") }
+                Text("Android запретил уведомления этому приложению.", color = colors.error)
+                TextButton(onClick = { openSettings() }) { Text("Разрешить в настройках телефона") }
             }
-            Text("Как часто проверять сайт")
+            Line()
+            Item("Как часто проверять сайт", "Чаще 15 минут Android не разрешает. Открытое приложение проверяет сразу.")
             Choice(listOf(15 to "15 мин", 30 to "30 мин", 60 to "1 час"), interval) {
                 store.interval = it
                 Sync.schedule(context)
             }
-            Text("Чаще 15 минут Android не разрешает. Когда открываете приложение, оно проверяет сайт сразу.",
-                style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Не проверять в выбранные часы", Modifier.weight(1f))
-                Switch(checked = night, onCheckedChange = { store.nightPause = it })
-            }
+            Line()
+            Item("Не проверять в выбранные часы") { Switch(checked = night, onCheckedChange = { store.nightPause = it }) }
             if (night) {
                 fun fmt(v: Int) = "${v / 2 % 24}:${if (v % 2 == 0) "00" else "30"}"
                 val from = remember(version) { store.quietFrom }
                 val to = remember(version) { store.quietTo }
-                Text("Не проверять с ${fmt(from)} до ${fmt(to)}", fontWeight = FontWeight.SemiBold)
-                Text("С какого времени", style = MaterialTheme.typography.bodySmall)
+                Text("С ${fmt(from)} до ${fmt(to)}", fontWeight = FontWeight.SemiBold, color = colors.primary)
                 Slider(value = from.toFloat(), onValueChange = { store.quietFrom = it.toInt() }, valueRange = 0f..47f, steps = 46)
-                Text("До какого времени", style = MaterialTheme.typography.bodySmall)
                 Slider(value = to.toFloat(), onValueChange = { store.quietTo = it.toInt() }, valueRange = 0f..48f, steps = 47)
-                Text("Можно через полночь, например с 23:00 до 6:00. Когда приложение открыто, оно всё равно проверяет сайт.",
-                    style = MaterialTheme.typography.bodySmall)
+                Text("Можно через полночь, например с 23:00 до 6:00.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
             }
-            OutlinedButton(onClick = {
-                askPermission()
-                Notes.show(context, LocalDate.now(), Mark.NEW, silent = false, example = true)
-            }) { Text("Показать пример уведомления") }
-            Text("Если уведомления опаздывают, в настройках приложения разрешите ему работу в фоне (раздел «Батарея»).",
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { openSettings() }) { Text("Открыть настройки приложения") }
-            OutlinedButton(onClick = {
+            Line()
+            Item("Работа в фоне", "Разрешите, чтобы уведомления приходили вовремя", onClick = {
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
                 }.onFailure { openSettings() }
-            }) { Text("Не ограничивать в фоне (рекомендуется)") }
+            }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+            Line()
+            Item("Пример уведомления", onClick = {
+                askPermission()
+                Notes.show(context, LocalDate.now(), Mark.NEW, silent = false, example = true)
+            }) { Text("›", style = MaterialTheme.typography.titleLarge) }
         }
-        Section("Цвет") {
-            val hue = remember(version) { store.hue }
-            val wallpaper = remember(version) { store.wallpaperColors }
-            val black = remember(version) { store.black }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+        Block("Оформление") {
+            Item("Интерфейс")
+            Choice(listOf(0 to "Новый", 1 to "Классический"), style) { store.style = it }
+            Line()
+            Item("Тема")
+            Choice(listOf(0 to "Системная", 1 to "Светлая", 2 to "Тёмная"), theme) { store.theme = it }
+            Line()
+            Item("Цвет")
+            Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(232, 270, 325, 0, 28, 145, 185).forEach { value ->
-                    val chosen = !wallpaper && value == hue
+                    val chosen = value == hue
                     Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(accent(value))
-                            .border(if (chosen) 3.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.onSurface else accent(value), CircleShape)
-                            .clickable { store.wallpaperColors = false; store.hue = value }
+                        Modifier.size(36.dp).clip(CircleShape).background(accent(value))
+                            .border(if (chosen) 3.dp else 0.dp, if (chosen) colors.onSurface else accent(value), CircleShape)
+                            .clickable { store.hue = value }
                     )
                 }
             }
-            Text("Свой цвет: двигайте ползунок")
-            Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)
-                .background(Brush.horizontalGradient((0..360 step 30).map { accent(it) })))
-            Slider(value = hue.toFloat(), onValueChange = { store.wallpaperColors = false; store.hue = it.toInt() }, valueRange = 0f..359f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Чёрный фон в тёмной теме", Modifier.weight(1f))
-                Switch(checked = black, onCheckedChange = { store.black = it })
+            Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Brush.horizontalGradient((0..360 step 30).map { accent(it) })))
+            Slider(value = hue.toFloat(), onValueChange = { store.hue = it.toInt() }, valueRange = 0f..359f)
+            Line()
+            Item("Чёрный фон в тёмной теме") { Switch(checked = black, onCheckedChange = { store.black = it }) }
+        }
+
+        Block("Праздник") {
+            Item("Снег и гирлянда", "Мягкий снег на фоне, гирлянда сверху и праздничные уведомления")
+            Choice(listOf(0 to "Выкл", 1 to "Всегда", 2 to "По датам"), holiday) { store.holidayMode = it }
+            if (holiday == 2) {
+                Line()
+                val fmt = { epoch: Long -> LocalDate.ofEpochDay(epoch).text("d MMMM") }
+                Item("Включить с", onClick = { pickDate = 1 }) { Text(fmt(store.holidayFrom), color = colors.primary, fontWeight = FontWeight.Bold) }
+                Line()
+                Item("Выключить после", onClick = { pickDate = 2 }) { Text(fmt(store.holidayTo), color = colors.primary, fontWeight = FontWeight.Bold) }
             }
         }
-        Section("Интерфейс") {
-            Choice(listOf(0 to "Новый", 1 to "Классический"), style) { store.style = it }
-        }
-        Section("Звонки") {
-            Text("Впишите время пар, по строке на пару. Тогда в расписании появится время и отсчёт до конца пары.",
-                style = MaterialTheme.typography.bodySmall)
+
+        Block("Звонки") {
+            Item("Время пар", "По строке на пару. Тогда в расписании видно время и отсчёт до конца.")
             var bells by remember { mutableStateOf(store.bells) }
             OutlinedTextField(bells, { bells = it; store.bells = it }, Modifier.fillMaxWidth(), minLines = 4,
                 placeholder = { Text("08:30-10:00\n10:10-11:40") })
-            Text("Распознано пар: ${Bells.parse(bells).size}", style = MaterialTheme.typography.bodySmall)
+            Text("Распознано пар: ${Bells.parse(bells).size}", Modifier.padding(top = 6.dp, bottom = 10.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        Section("Тема") {
-            Choice(listOf(0 to "Системная", 1 to "Светлая", 2 to "Тёмная"), theme) { store.theme = it }
-        }
-        Section("Проверка") {
-            Button(onClick = { Sync.start(context, manual = true) }, enabled = !busy) {
-                Text(if (busy) "Проверяем…" else "Проверить сейчас")
+
+        Block("Для разработчика") {
+            Item("Диагностика", if (error.isEmpty()) "Ошибок нет" else error, onClick = { diag = !diag }) {
+                Text(if (diag) "˄" else "˅", style = MaterialTheme.typography.titleLarge)
             }
-            val time = if (last == 0L) "ещё не было"
-            else android.text.format.DateFormat.format("dd.MM HH:mm", last).toString()
-            Text("Последняя успешная проверка: $time")
-            Text("Потяните расписание вниз: проверятся и расписание, и новая версия приложения.", style = MaterialTheme.typography.bodySmall)
-            var checking by remember { mutableStateOf(false) }
-            var message by remember { mutableStateOf("") }
-            OutlinedButton(enabled = !checking, onClick = {
-                scope.launch {
-                    checking = true
-                    val problem = withContext(Dispatchers.IO) { Updater.check(context, force = true) }
-                    message = when {
-                        problem != null -> "Не удалось проверить: $problem"
-                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Есть версия ${store.updateVersion}"
-                        else -> "У вас последняя версия ${BuildConfig.VERSION_NAME}"
-                    }
-                    checking = false
-                }
-            }) { Text(if (checking) "Проверяю…" else "Проверить обновление приложения") }
-            if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
-            if (Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME)) {
-                Button(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(store.updateUrl))) }) {
-                    Text("Скачать версию ${store.updateVersion}")
-                }
+            if (diag) {
+                val bg = store.bgLast
+                Text("Фоновая проверка: " + if (bg == 0L) "система ещё ни разу её не запускала"
+                    else "последний раз ${android.text.format.DateFormat.format("dd.MM HH:mm", bg)}, всего ${store.bgCount}",
+                    style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(modifier = Modifier.padding(vertical = 10.dp), onClick = {
+                    val text = "Расписание ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}\n" +
+                        "Ошибка: ${error.ifEmpty { "нет" }}\nОтвет сайта: ${store.sample}"
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Диагностика", text))
+                }) { Text("Скопировать") }
             }
         }
-        Section("Диагностика") {
-            Text(error.ifEmpty { "Ошибок нет" })
-            val bg = store.bgLast
-            Text("Фоновая проверка: " + if (bg == 0L) "ещё ни разу не запускалась системой"
-                else "последний раз ${android.text.format.DateFormat.format("dd.MM HH:mm", bg)}, всего ${store.bgCount}")
-            OutlinedButton(onClick = {
-                val report = "Расписание ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}\n" +
-                    "Ошибка: ${error.ifEmpty { "нет" }}\nОтвет сайта: ${store.sample}"
-                context.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("Диагностика", report))
-            }) { Text("Скопировать") }
-        }
-        Section("Что нового") {
-            listOf(
-                "0.6.0" to "Статистика: удерживайте предмет (копировать, объединить, скрыть), перетаскивание для объединения",
-                "0.5.7" to "Календарь по нажатию на дату",
-                "0.5.6" to "Вкладка «Весь год», одно сообщение после обновления",
-                "0.5.5" to "Статистика за весь учебный год",
-                "0.5.4" to "Быстрые преподаватели",
-                "0.5.3" to "Преподаватели из расписаний групп, итог проверки после «потянуть вниз»",
-                "0.5.2" to "Проверка обновлений через github.com",
-                "0.5.0" to "Статистика, преподаватели, умная проверка",
-                "0.4.0" to "Подсказка о новой версии внутри приложения",
-                "0.3.x" to "Цвета, заметки к парам, надёжнее фоновая проверка",
-                "0.2.0" to "Новый интерфейс, свайп по дням",
-            ).forEach { (v, text) ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(v, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        Text("Версия ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(24.dp))
     }
 }

@@ -158,6 +158,25 @@ class Store private constructor(context: Context) {
 
     fun resetStatEdits() = edit { putString("statAliases", "{}"); putString("statHidden", "[]") }
 
+    var holidayMode: Int // 0 выключен, 1 всегда, 2 по датам
+        get() = p.getInt("holidayMode", 0)
+        set(v) = edit { putInt("holidayMode", v) }
+
+    private fun seasonYear() = LocalDate.now().let { if (it.monthValue >= 7) it.year else it.year - 1 }
+
+    var holidayFrom: Long
+        get() = p.getLong("holidayFrom", LocalDate.of(seasonYear(), 12, 15).toEpochDay())
+        set(v) = edit { putLong("holidayFrom", v) }
+    var holidayTo: Long
+        get() = p.getLong("holidayTo", LocalDate.of(seasonYear() + 1, 1, 15).toEpochDay())
+        set(v) = edit { putLong("holidayTo", v) }
+
+    fun holidayActive(): Boolean = when (holidayMode) {
+        1 -> true
+        2 -> LocalDate.now().toEpochDay() in holidayFrom..holidayTo
+        else -> false
+    }
+
     var lastFull: Long
         get() = p.getLong("lastFull", 0)
         set(v) = edit { putLong("lastFull", v) }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -51,6 +53,8 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.min
 
 private fun today() = LocalDate.now()
+
+fun epoch0(d: LocalDate) = d.toEpochDay()
 
 // В воскресенье открываем следующий понедельник: полоса дней идёт Пн-Сб
 fun startDay() = today().let { if (it.dayOfWeek == DayOfWeek.SUNDAY) it.plusDays(1) else it }
@@ -184,7 +188,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, min(density.fontScale, 1.1f))) {
             if (classic) {
-                Row(Modifier.fillMaxWidth().height(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(96.dp).weekSwipe(epoch0(selected), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
                     for (i in 0L..5L) {
                         val date = start.plusDays(i)
@@ -194,7 +198,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(76.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(76.dp).weekSwipe(epoch0(selected), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Прошлая неделя") { go(selected.minusWeeks(1), false) }
                     for (i in 0L..5L) {
                         val date = start.plusDays(i)
@@ -301,6 +305,16 @@ private fun share(context: Context, group: String, date: LocalDate, day: Day, be
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, "$group, ${date.text("EEEE, d MMMM")}\n$lines")
     context.startActivity(Intent.createChooser(send, "Поделиться расписанием"))
+}
+
+/** Лента недели листается пальцем: влево это следующая неделя, вправо предыдущая. */
+fun Modifier.weekSwipe(key: Any?, onPrev: () -> Unit, onNext: () -> Unit): Modifier = pointerInput(key) {
+    var total = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { total = 0f },
+        onHorizontalDrag = { change, dx -> change.consume(); total += dx },
+        onDragEnd = { if (total > 80f) onPrev() else if (total < -80f) onNext() },
+    )
 }
 
 @Composable
