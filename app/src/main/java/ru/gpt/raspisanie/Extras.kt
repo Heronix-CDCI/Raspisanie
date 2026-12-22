@@ -319,15 +319,15 @@ fun StatsScreen(onBack: () -> Unit) {
     val busy by Sync.busy.collectAsState()
     var range by rememberSaveable { mutableStateOf(0) } // 0 эта неделя, 1 прошлая неделя, 2 месяц
 
-    LaunchedEffect(Unit) { Sync.startHistory(context) }
-
     val today = LocalDate.now()
     val from = when (range) {
         0 -> monday(today)
         1 -> monday(today).minusWeeks(1)
-        else -> today.withDayOfMonth(1)
+        2 -> today.withDayOfMonth(1)
+        else -> LocalDate.of(if (today.monthValue >= 9) today.year else today.year - 1, 9, 1) // начало учебного года
     }
     val to = if (range == 1) monday(today).minusDays(1) else today
+    LaunchedEffect(range) { Sync.startHistory(context, from) }
 
     val stats = remember(version, range) {
         val counts = linkedMapOf<String, Int>()
@@ -359,12 +359,12 @@ fun StatsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState())) {
         ExtraHeader("Статистика", onBack)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0 to "Неделя", 1 to "Прошлая", 2 to "Месяц").forEach { (key, label) ->
+            listOf(0 to "Неделя", 1 to "Прошлая", 2 to "Месяц", 3 to "С сентября").forEach { (key, label) ->
                 FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
             }
         }
         Text("${from.text("d MMMM")} – ${to.text("d MMMM")}", Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant)
-        if (busy) Text("Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = colors.primary)
+        if (busy) Text(if (range == 3) "Подгружаю прошедшие дни с сентября, это разовая загрузка на пару минут…" else "Подгружаю прошедшие недели…", Modifier.padding(top = 4.dp), color = colors.primary)
 
         // Две крупные плитки разного цвета: пары и часы не сливаются
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

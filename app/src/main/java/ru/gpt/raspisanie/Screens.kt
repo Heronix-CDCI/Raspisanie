@@ -206,12 +206,6 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape)
                 .background(Brush.horizontalGradient((0..360 step 30).map { accent(it) })))
             Slider(value = hue.toFloat(), onValueChange = { store.wallpaperColors = false; store.hue = it.toInt() }, valueRange = 0f..359f)
-            if (Build.VERSION.SDK_INT >= 31) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Цвета как на обоях", Modifier.weight(1f))
-                    Switch(checked = wallpaper, onCheckedChange = { store.wallpaperColors = it })
-                }
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Чёрный фон в тёмной теме", Modifier.weight(1f))
                 Switch(checked = black, onCheckedChange = { store.black = it })

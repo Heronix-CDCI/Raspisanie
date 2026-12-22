@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 
 fun monday(date: LocalDate): LocalDate = date.minusDays((date.dayOfWeek.value - 1).toLong())
@@ -43,15 +44,16 @@ object Sync {
         scope.launch { week(app, monday) }
     }
 
-    fun startHistory(context: Context) {
+    fun startHistory(context: Context, since: LocalDate) {
         val app = context.applicationContext
-        scope.launch { history(app) }
+        scope.launch { history(app, since) }
     }
 
     /** Один раз подгружает прошедшие 35 дней для статистики (прошлое не меняется). */
-    suspend fun history(context: Context) = locked(context) { store ->
+    suspend fun history(context: Context, since: LocalDate) = locked(context) { store ->
         val today = LocalDate.now()
-        val dates = (1L..35L).map { today.minusDays(it) }.filter { it.dayOfWeek != DayOfWeek.SUNDAY && needsPast(store, it) }
+        val days = ChronoUnit.DAYS.between(since, today).coerceIn(1L, 400L)
+        val dates = (1L..days).map { today.minusDays(it) }.filter { it.dayOfWeek != DayOfWeek.SUNDAY && needsPast(store, it) }
         if (dates.isNotEmpty()) load(context, store, dates, false)
     }
 

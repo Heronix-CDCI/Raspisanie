@@ -80,7 +80,7 @@ class Store private constructor(context: Context) {
         get() = p.getInt("hue", 232)
         set(v) = edit { putInt("hue", v) }
     var wallpaperColors: Boolean
-        get() = p.getBoolean("wallpaper", false)
+        get() = false // функцию убрали
         set(v) = edit { putBoolean("wallpaper", v) }
     var black: Boolean
         get() = p.getBoolean("black", false)
