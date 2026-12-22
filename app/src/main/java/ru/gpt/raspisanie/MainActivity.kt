@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.safeDrawingPadding()) {
                     if (holiday) SnowLayer(Modifier.fillMaxSize(), dark)
-                    Box(Modifier.fillMaxSize().padding(top = if (holiday) 24.dp else 0.dp)) {
+                    Box(Modifier.fillMaxSize()) {
                         BackHandler(screen != "home") { screen = "home" }
                         when {
                             group == null -> GroupScreen(onDone = { screen = "home" }, onBack = null)
@@ -102,7 +102,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    if (holiday) Garland(Modifier.align(Alignment.TopCenter))
                 }
             }
         }

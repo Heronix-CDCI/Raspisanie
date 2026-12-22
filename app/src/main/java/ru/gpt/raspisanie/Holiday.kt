@@ -53,29 +53,28 @@ fun SnowLayer(modifier: Modifier, dark: Boolean) {
 
 private val bulbs = listOf(Color(0xFFFF4D4D), Color(0xFFFFC857), Color(0xFF4DD66B), Color(0xFF4DA6FF))
 
-/** Гирлянда вдоль верхнего края: провисающий провод и лампочки, которые плавно мигают. */
+/** Тонкая гирлянда над лентой недели: лёгкий провис провода и маленькие лампочки, плавно мигающие. */
 @Composable
 fun Garland(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "garland")
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Canvas(modifier.fillMaxWidth().height(28.dp)) {
-        val step = 30.dp.toPx()
-        val count = (size.width / step).toInt().coerceAtLeast(4)
+    Canvas(modifier.fillMaxWidth().height(16.dp)) {
+        val count = 12
         val dx = size.width / count
-        val top = 2.dp.toPx()
-        val sag = 20.dp.toPx()
+        val top = 1.dp.toPx()
+        val sag = 4.dp.toPx()
         val wire = Path().apply {
             moveTo(0f, top)
             for (i in 0 until count) quadraticTo(dx * i + dx / 2, top + sag * 2, dx * (i + 1), top)
         }
-        drawPath(wire, Color(0xFF2E5A3A), style = Stroke(width = 1.6.dp.toPx()))
+        drawPath(wire, Color(0xFF5E8F68), style = Stroke(width = 1.dp.toPx()))
         for (i in 0 until count) {
             val cx = dx * i + dx / 2
-            val cy = top + sag - 2.dp.toPx()
-            val glow = (0.55f + 0.45f * sin(2.0 * PI * (t * 2 + i * 0.27)).toFloat())
+            val cy = top + sag + 3.dp.toPx()
+            val glow = 0.6f + 0.4f * sin(2.0 * PI * (t * 2 + i * 0.27)).toFloat()
             val c = bulbs[i % bulbs.size]
-            drawCircle(c.copy(alpha = 0.22f * glow), radius = 9.dp.toPx(), center = Offset(cx, cy + 4.dp.toPx()))
-            drawCircle(c.copy(alpha = 0.5f + 0.5f * glow), radius = 3.6.dp.toPx(), center = Offset(cx, cy + 4.dp.toPx()))
+            drawCircle(c.copy(alpha = 0.18f * glow), radius = 5.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(c.copy(alpha = 0.55f + 0.45f * glow), radius = 2.2.dp.toPx(), center = Offset(cx, cy))
         }
     }
 }

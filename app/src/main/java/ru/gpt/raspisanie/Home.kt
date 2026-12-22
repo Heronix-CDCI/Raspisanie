@@ -114,6 +114,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
     val start = monday(selected)
     val group = remember(version) { store.group }
     val classic = remember(version) { store.style == 1 }
+    val holiday = remember(version) { store.holidayActive() }
     val bells = remember(version) { Bells.parse(store.bells) }
     val day = remember(version, selected) { store.day(selected) }
     val settled = dateOf(base, pager.settledPage)
@@ -183,6 +184,8 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
         } else {
             NewHeader(group?.name ?: "", busy, onGroup, onSettings, onTeachers, onStats)
         }
+
+        if (holiday) Garland(Modifier.padding(top = 4.dp))
 
         // Крупный системный шрифт не должен ломать узкую полосу дней
         val density = LocalDensity.current
