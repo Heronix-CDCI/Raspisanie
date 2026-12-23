@@ -155,7 +155,8 @@ private fun DrawScope.bulb(ax: Float, ay: Float, tilt: Float, c: Color, glow: Fl
 }
 
 /**
- * Гирлянда под лентой недели: волнистый белый провод с провисами, на нём лампочки, висящие под наклоном.
+ * Гирлянда под лентой недели: четыре провиса между булавками. Внутри каждого провиса провод красиво волнится,
+ * на нём лампочки, висящие под наклоном. Начало и конец гирлянды видны (не у самого края экрана).
  * Цвета лампочек переливаются, фазы разнесены, мерцают вразнобой.
  */
 @Composable
@@ -163,31 +164,137 @@ fun Garland(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "garland")
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val wire = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.95f)
-    Canvas(modifier.fillMaxWidth().height(50.dp)) {
+    Canvas(modifier.fillMaxWidth().height(48.dp)) {
         val u = 1.dp.toPx()
         val time = t
-        val ax0 = 8f * u
-        val ax1 = size.width - 8f * u
-        val base = 17f * u
-        val amp = 7f * u
-        val cycles = Math.max(1, Math.round((ax1 - ax0) / (58f * u)))
-        fun wy(x: Float) = base + amp * sin(2.0 * PI * cycles * (x - ax0) / (ax1 - ax0)).toFloat()
-
+        val inset = 26f * u
+        val x0 = inset
+        val x1 = size.width - inset
+        val n = 4
+        val seg = (x1 - x0) / n
+        val top = 6f * u
+        val deep = 13f * u
+        val ripple = 3.6f * u
+        fun wy(x: Float): Float {
+            val k = Math.min(n - 1, Math.max(0, ((x - x0) / seg).toInt()))
+            val q = (x - x0 - k * seg) / seg
+            return top + deep * 4f * q * (1f - q) + ripple * sin(4.0 * PI * q).toFloat() * sin(PI * q).toFloat()
+        }
         val path = Path()
-        var x = ax0
+        var x = x0
         path.moveTo(x, wy(x))
-        while (x < ax1) { x = Math.min(ax1, x + 3f * u); path.lineTo(x, wy(x)) }
-        drawPath(path, wire, style = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        while (x < x1) { x = Math.min(x1, x + 2.5f * u); path.lineTo(x, wy(x)) }
+        drawPath(path, wire, style = Stroke(width = 1.7f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
 
-        val count = cycles * 2
-        for (i in 0 until count) {
-            val f = (i / 2 + (if (i % 2 == 0) 0.25f else 0.75f)) / cycles
-            val bx = ax0 + (ax1 - ax0) * f
-            val by = wy(bx)
-            val tilt = (if (i % 2 == 0) 0.42f else -0.42f) * (0.75f + 0.5f * jitter(i, 5))
-            val c = bulbColor(i, time)
-            val glow = 0.8f + 0.2f * sin(2.0 * PI * ((2 + i % 3) * time + i * 0.37)).toFloat()
-            bulb(bx, by, tilt, c, glow)
+        // булавки в начале, конце и между провисами
+        for (k in 0..n) {
+            val px = x0 + seg * k
+            val py = top
+            drawCircle(Color(0xFF8C939C), radius = 3.2f * u, center = Offset(px, py))
+            drawCircle(Color(0xFFE3E7EC), radius = 2.2f * u, center = Offset(px, py))
+            drawCircle(Color(0xFF8C939C), radius = 0.8f * u, center = Offset(px, py))
+        }
+        // колечки на концах провода
+        drawCircle(wire, radius = 4.4f * u, center = Offset(x0 - 6f * u, top + 1f * u), style = Stroke(width = 1.4f * u))
+        drawCircle(wire, radius = 4.4f * u, center = Offset(x1 + 6f * u, top + 1f * u), style = Stroke(width = 1.4f * u))
+
+        val per = 5
+        for (k in 0 until n) {
+            for (j in 0 until per) {
+                val i = k * per + j
+                val bx = x0 + seg * (k + (j + 0.5f) / per)
+                val by = wy(bx)
+                val slope = atan2(wy(bx + 1.5f * u) - wy(bx - 1.5f * u), 3f * u)
+                val tilt = -slope * 0.5f + (if (i % 2 == 0) 0.4f else -0.4f) * (0.75f + 0.5f * jitter(i, 5))
+                val c = bulbColor(i, time)
+                val glow = 0.8f + 0.2f * sin(2.0 * PI * ((2 + i % 3) * time + i * 0.37)).toFloat()
+                bulb(bx, by, tilt, c, glow)
+            }
+        }
+    }
+}
+
+private fun smooth(q: Float) = q * q * (3f - 2f * q)
+
+/** Линия мишуры: провисы между опорными точками и свисающий хвост за краем даты. */
+private fun tinselLines(w: Float, u: Float): Pair<List<Offset>, List<Offset>> {
+    val anchors = listOf(
+        Offset(-14f * u, 2f * u), Offset(w * 0.15f, 11f * u), Offset(w * 0.38f, 2f * u),
+        Offset(w * 0.58f, 11f * u), Offset(w * 0.80f, 3f * u), Offset(w + 6f * u, 7f * u),
+    )
+    val main = ArrayList<Offset>()
+    for (k in 0 until anchors.size - 1) {
+        val a = anchors[k]; val b = anchors[k + 1]
+        val n = Math.max(4, ((b.x - a.x) / (1.0f * u)).toInt())
+        for (i in 0 until n) {
+            val q = i / n.toFloat()
+            main += Offset(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * smooth(q))
+        }
+    }
+    val tail = ArrayList<Offset>()
+    val start = anchors.last()
+    val n = 46
+    for (i in 0 until n) {
+        val q = i / n.toFloat()
+        tail += Offset(start.x + sin(q * 9.0).toFloat() * 3.5f * u * q + q * 6f * u, start.y + q * 42f * u)
+    }
+    return main to tail
+}
+
+/**
+ * Пышная зелёная мишура, лежащая на дате: ширина ровно по тексту даты, провисает на нём,
+ * конец свисает за стрелкой. Ворс в три слоя, серебристые и золотые крапинки, мерцающие звёздочки.
+ * Ворс рисуется один раз (кэшируется), по нему отдельно мерцают звёздочки.
+ */
+@Composable
+fun Tinsel(modifier: Modifier) {
+    val transition = rememberInfiniteTransition(label = "tinsel")
+    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    androidx.compose.foundation.layout.Box(modifier) {
+        Canvas(Modifier.matchParentSize()) {
+            val u = 1.dp.toPx()
+            val (main, tail) = tinselLines(size.width, u)
+            for (line in listOf(main, tail)) {
+                val core = Path().apply { moveTo(line[0].x, line[0].y); for (i in 1 until line.size) lineTo(line[i].x, line[i].y) }
+                drawPath(core, Color(0xFF0E4426), style = Stroke(width = 4.5f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                for (layer in 0..2) {
+                    for (i in 1 until line.size - 1) {
+                        val a = line[i - 1]; val b = line[i + 1]
+                        val tx = b.x - a.x; val ty = b.y - a.y
+                        val len = sqrt(tx * tx + ty * ty).coerceAtLeast(0.001f)
+                        val nx = -ty / len; val ny = tx / len
+                        val c = line[i]
+                        for (side in intArrayOf(-1, 1)) {
+                            val j = jitter(i * 3 + layer, side + 40 + layer * 7)
+                            val rot = (j - 0.5f) * 1.7f
+                            val dx = (nx * cos(rot) - ny * sin(rot)) * side
+                            val dy = (nx * sin(rot) + ny * cos(rot)) * side
+                            val l = when (layer) { 0 -> 5f + 3.5f * j; 1 -> 4f + 3.5f * j; else -> 3f + 3f * j } * u
+                            var col = when (layer) { 0 -> Color(0xFF14663A); 1 -> Color(0xFF27A055); else -> Color(0xFF72DE9C) }
+                            val r = jitter(i, side + 77 + layer)
+                            if (layer == 2 && r > 0.93f) col = Color(0xFFFFD35A) else if (layer == 2 && r > 0.86f) col = Color(0xFFF1F8F4)
+                            drawLine(col, Offset(c.x, c.y), Offset(c.x + dx * l, c.y + dy * l),
+                                strokeWidth = (if (layer == 0) 1.6f else 1.3f) * u, cap = StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val u = 1.dp.toPx()
+            val (main, tail) = tinselLines(size.width, u)
+            val all = main + tail
+            for (k in 0 until 12) {
+                val q = all[(k * 37 + 13) % all.size]
+                val tw = sin(2.0 * PI * ((1 + k % 3) * t + k * 0.23)).toFloat().coerceAtLeast(0f)
+                val r = (2.5f + 3.5f * tw) * u
+                val col = (if (k % 3 == 0) Color(0xFFFFE9A0) else Color.White).copy(alpha = 0.25f + 0.7f * tw)
+                val ox = (jitter(k, 3) - 0.5f) * 8f * u
+                val oy = (jitter(k, 4) - 0.5f) * 6f * u
+                drawLine(col, Offset(q.x + ox - r, q.y + oy), Offset(q.x + ox + r, q.y + oy), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
+                drawLine(col, Offset(q.x + ox, q.y + oy - r), Offset(q.x + ox, q.y + oy + r), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
+                drawCircle(col, radius = 1.1f * u, center = Offset(q.x + ox, q.y + oy))
+            }
         }
     }
 }
