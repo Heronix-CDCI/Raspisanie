@@ -199,7 +199,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     }
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
-                if (holiday) Garland(Modifier.padding(horizontal = 24.dp))
+                if (holiday) Garland(Modifier.padding(top = 2.dp))
             } else {
                 Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(76.dp).weekSwipe(epoch0(selected), { go(selected.minusWeeks(1), false) }, { go(selected.plusWeeks(1), false) }), verticalAlignment = Alignment.CenterVertically) {
@@ -212,10 +212,11 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующая неделя") { go(selected.plusWeeks(1), false) }
                 }
                 }
-                if (holiday) Garland(Modifier.padding(horizontal = 24.dp))
+                if (holiday) Garland(Modifier.padding(top = 2.dp))
             }
         }
 
+        Box {
         Row(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }) {
                 Text(selected.text("d MMMM") + " ▾",
@@ -232,6 +233,8 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     Icon(Icons.Filled.Share, "Поделиться")
                 }
             }
+        }
+        if (holiday) Tinsel(Modifier.fillMaxWidth().height(50.dp))
         }
 
         val error = remember(version) { store.error }
