@@ -249,7 +249,7 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
             Item(
                 "Приложение ${BuildConfig.VERSION_NAME}",
                 when {
-                    newer -> "Вышла версия ${store.updateVersion}"
+                    newer -> "Доступно обновление ${store.updateVersion}"
                     store.lastUpdateCheck > 0 -> "Это последняя версия"
                     else -> "Ещё не проверялось"
                 },
@@ -265,22 +265,22 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
                         Sync.start(context, manual = true).join()
                         val problem = withContext(Dispatchers.IO) { Updater.check(context, force = true) }
                         val schedule = when {
-                            store.error.isNotEmpty() -> "Расписание проверить не удалось"
+                            store.error.isNotEmpty() -> "Не удалось связаться с сайтом техникума"
                             Sync.changes.isNotEmpty() -> "Расписание изменилось: " + Sync.changes.joinToString(", ")
-                            Sync.skipped -> "Расписание проверяли только что"
-                            else -> "На сайте без изменений"
+                            Sync.skipped -> "Расписание только что обновлено"
+                            else -> "Расписание без изменений"
                         }
                         val app = when {
-                            Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Вышла версия ${store.updateVersion}"
-                            problem != null -> "Обновление приложения проверить не удалось"
-                            else -> "Приложение последней версии"
+                            Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Доступно обновление ${store.updateVersion}"
+                            problem != null -> "Не удалось проверить обновления"
+                            else -> "У вас последняя версия"
                         }
                         report = "$schedule. $app"
                         checking = false
                     }
                 }) { Text(if (checking) "Проверяю…" else "Проверить обновления") }
                 if (newer) FilledTonalButton(onClick = { Updater.act(context) }) {
-                    Text("Скачать ${store.updateVersion}")
+                    Text("Скачать обновление")
                 }
             }
             Line()

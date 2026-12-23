@@ -29,7 +29,17 @@ object Updater {
         }
     }
 
+    @Volatile private var cancelled = false
+
+    /** Крестик на плашке: останавливает скачивание и убирает недокачанный файл. */
+    fun cancel(context: Context) {
+        cancelled = true
+        ui.value = UpdateUi(0, 0)
+        java.io.File(context.cacheDir, "updates").listFiles()?.forEach { it.delete() }
+    }
+
     private fun download(context: Context) {
+        cancelled = false
         val store = Store.get(context)
         val version = store.updateVersion
         ui.value = UpdateUi(1, 0)
@@ -51,6 +61,7 @@ object Updater {
                             while (true) {
                                 val n = input.read(buffer)
                                 if (n < 0) break
+                                if (cancelled) throw java.util.concurrent.CancellationException()
                                 out.write(buffer, 0, n)
                                 done += n
                                 val percent = (done * 100 / total).toInt().coerceIn(0, 99)
@@ -65,6 +76,8 @@ object Updater {
                 store.downloadedVersion = version
                 ui.value = UpdateUi(2, 100)
                 install(context)
+            } catch (e: java.util.concurrent.CancellationException) {
+                ui.value = UpdateUi(0, 0)
             } catch (e: Exception) {
                 store.updateError = "Скачивание: ${e.javaClass.simpleName}: ${e.message}"
                 ui.value = UpdateUi(3, 0)

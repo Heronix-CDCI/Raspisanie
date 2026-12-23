@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -249,15 +250,15 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                     delay(300)
                     refreshing = false
                     val schedule = when {
-                        store.error.isNotEmpty() -> "Расписание проверить не удалось"
+                        store.error.isNotEmpty() -> "Не удалось связаться с сайтом техникума"
                         Sync.changes.isNotEmpty() -> "Расписание изменилось: " + Sync.changes.joinToString(", ")
-                        Sync.skipped -> "Расписание проверяли только что"
-                        else -> "На сайте без изменений"
+                        Sync.skipped -> "Расписание только что обновлено"
+                        else -> "Расписание без изменений"
                     }
                     val app = when {
-                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Вышла версия ${store.updateVersion}"
-                        problem != null -> "Обновление приложения проверить не удалось"
-                        else -> "Приложение последней версии"
+                        Updater.newer(store.updateVersion, BuildConfig.VERSION_NAME) -> "Доступно обновление ${store.updateVersion}"
+                        problem != null -> "Не удалось проверить обновления"
+                        else -> "У вас последняя версия"
                     }
                     toast?.cancel() // одно сообщение вместо очереди
                     toast = android.widget.Toast.makeText(context, "$schedule. $app", android.widget.Toast.LENGTH_SHORT).also { it.show() }
@@ -312,21 +313,28 @@ private fun UpdateBanner() {
     if (!Updater.newer(remote, BuildConfig.VERSION_NAME)) return
     val ready = ui.phase == 2 || Updater.readyFile(context) != null
     val title = when {
-        ui.phase == 1 -> "Скачиваю версию $remote… ${ui.progress}%"
-        ui.phase == 3 -> "Не удалось скачать. Нажмите, чтобы повторить"
-        ready -> "Версия $remote скачана. Нажмите, чтобы установить"
-        else -> "Вышла версия $remote. Нажмите, чтобы скачать"
+        ui.phase == 1 -> "Обновление скачивается · ${ui.progress}%"
+        ui.phase == 3 -> "Не получилось скачать обновление. Нажмите, чтобы попробовать ещё раз"
+        ready -> "Обновление $remote готово. Нажмите, чтобы установить"
+        else -> "Доступно обновление $remote. Нажмите, чтобы скачать"
     }
     Surface(
         onClick = { Updater.act(context) },
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         shape = RoundedCornerShape(18.dp), color = Color(0xFF2E7D32), contentColor = Color.White,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                if (ui.phase == 1) {
+                    LinearProgressIndicator(progress = { ui.progress / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        color = Color.White, trackColor = Color(0x55FFFFFF))
+                }
+            }
             if (ui.phase == 1) {
-                LinearProgressIndicator(progress = { ui.progress / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    color = Color.White, trackColor = Color(0x55FFFFFF))
+                IconButton(onClick = { Updater.cancel(context) }, Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Отменить скачивание", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
