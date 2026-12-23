@@ -235,7 +235,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 }
             }
         }
-        if (holiday && dateW > 0) Tinsel(Modifier.padding(start = 4.dp, top = 12.dp).width(with(LocalDensity.current) { dateW.toDp() }).height(52.dp))
+        if (holiday && dateW > 0) Tinsel(Modifier.padding(start = 4.dp, top = 5.dp).width(with(LocalDensity.current) { dateW.toDp() }).height(48.dp))
         }
 
         val error = remember(version) { store.error }
