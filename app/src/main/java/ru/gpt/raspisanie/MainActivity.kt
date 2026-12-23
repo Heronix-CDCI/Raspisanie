@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         read(intent)
         Sync.schedule(this)
+        NewYear.schedule(this)
         setContent { App() }
     }
 

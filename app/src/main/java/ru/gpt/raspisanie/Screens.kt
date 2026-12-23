@@ -363,6 +363,9 @@ fun SettingsScreen(onBack: () -> Unit, onGroup: () -> Unit) {
                 Line()
                 Item("Выключить после", onClick = { pickDate = 2 }) { Text(fmt(store.holidayTo), color = colors.primary, fontWeight = FontWeight.Bold) }
             }
+            Line()
+            Item("Новогоднее поздравление", "1 января в 00:00 придёт уведомление. Можно посмотреть заранее.")
+            OutlinedButton(modifier = Modifier.padding(bottom = 12.dp), onClick = { NewYear.show(context, LocalDate.now().year + 1) }) { Text("Показать пример") }
         }
 
         Block("Звонки") {

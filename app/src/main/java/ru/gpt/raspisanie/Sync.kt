@@ -220,6 +220,7 @@ object Sync {
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        NewYear.schedule(applicationContext)
         Store.get(applicationContext).let { it.bgLast = System.currentTimeMillis(); it.bgCount = it.bgCount + 1 }
         if (!Store.get(applicationContext).quietNow()) Sync.run(applicationContext, pauseMinutes = Sync.smartPause(Store.get(applicationContext)), background = true)
         return Result.success()

@@ -201,34 +201,29 @@ private fun DrawScope.bulb(ax: Float, ay: Float, tilt: Float, c: Color, glow: Fl
 }
 
 /**
- * Гирлянда под лентой недели: волнистый белый провод, на нём лампочки в разные стороны.
- * Провод подвешен на двух еловых лапах по краям. Цвета лампочек переливаются, фазы разнесены, мерцают вразнобой.
+ * Гирлянда под лентой недели: волнистый белый провод с провисами, на нём лампочки, висящие под наклоном.
+ * Цвета лампочек переливаются, фазы разнесены, мерцают вразнобой.
  */
 @Composable
 fun Garland(modifier: Modifier) {
     val transition = rememberInfiniteTransition(label = "garland")
     val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val wire = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.95f)
-    Canvas(modifier.fillMaxWidth().height(56.dp)) {
+    Canvas(modifier.fillMaxWidth().height(50.dp)) {
         val u = 1.dp.toPx()
         val time = t
-        val w = size.width
-        val branch = 62f * u
-        val base = 24f * u
-        val amp = 6f * u
-        val ax0 = branch
-        val ax1 = w - branch
-        val cycles = Math.max(1, Math.round((ax1 - ax0) / (54f * u)))
+        val ax0 = 8f * u
+        val ax1 = size.width - 8f * u
+        val base = 17f * u
+        val amp = 7f * u
+        val cycles = Math.max(1, Math.round((ax1 - ax0) / (58f * u)))
         fun wy(x: Float) = base + amp * sin(2.0 * PI * cycles * (x - ax0) / (ax1 - ax0)).toFloat()
-
-        fir(-4f * u, 12f * u, ax0, base, 1)
-        fir(w + 4f * u, 12f * u, ax1, base, 2)
 
         val path = Path()
         var x = ax0
         path.moveTo(x, wy(x))
         while (x < ax1) { x = Math.min(ax1, x + 3f * u); path.lineTo(x, wy(x)) }
-        drawPath(path, wire, style = Stroke(width = 1.7f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawPath(path, wire, style = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
 
         val count = cycles * 2
         for (i in 0 until count) {
@@ -239,91 +234,6 @@ fun Garland(modifier: Modifier) {
             val c = bulbColor(i, time)
             val glow = 0.8f + 0.2f * sin(2.0 * PI * ((2 + i % 3) * time + i * 0.37)).toFloat()
             bulb(bx, by, tilt, c, glow)
-        }
-    }
-}
-
-private fun smooth(q: Float) = q * q * (3f - 2f * q)
-
-/** Линия мишуры: провисы между опорными точками и отдельный свисающий хвост. */
-private fun tinselLines(w: Float, u: Float): Pair<List<Offset>, List<Offset>> {
-    val anchors = listOf(
-        Offset(-10f * u, 5f * u), Offset(w * 0.17f, 21f * u), Offset(w * 0.40f, 7f * u),
-        Offset(w * 0.60f, 18f * u), Offset(w * 0.80f, 8f * u), Offset(w + 10f * u, 4f * u),
-    )
-    val main = ArrayList<Offset>()
-    for (k in 0 until anchors.size - 1) {
-        val a = anchors[k]; val b = anchors[k + 1]
-        val n = Math.max(4, ((b.x - a.x) / (1.1f * u)).toInt())
-        for (i in 0 until n) {
-            val q = i / n.toFloat()
-            main += Offset(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * smooth(q))
-        }
-    }
-    val tail = ArrayList<Offset>()
-    val start = main.minByOrNull { Math.abs(it.x - w * 0.70f) }!!
-    val n = 46
-    for (i in 0 until n) {
-        val q = i / n.toFloat()
-        tail += Offset(start.x + sin(q * 9.0).toFloat() * 3.5f * u * q + q * 8f * u, start.y + q * 44f * u)
-    }
-    return main to tail
-}
-
-/**
- * Пышная зелёная мишура, лежащая на дате: толстая ворсистая лента в три слоя ворса,
- * с серебристыми и золотыми крапинками, провисает на дате, правая часть свисает хвостом.
- * Ворс рисуется один раз (кэшируется), по нему отдельно мерцают звёздочки-блёстки.
- */
-@Composable
-fun Tinsel(modifier: Modifier) {
-    val transition = rememberInfiniteTransition(label = "tinsel")
-    val t by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    androidx.compose.foundation.layout.Box(modifier) {
-        Canvas(Modifier.matchParentSize()) {
-            val u = 1.dp.toPx()
-            val (main, tail) = tinselLines(size.width, u)
-            for (line in listOf(main, tail)) {
-                val core = Path().apply { moveTo(line[0].x, line[0].y); for (i in 1 until line.size) lineTo(line[i].x, line[i].y) }
-                drawPath(core, Color(0xFF0E4426), style = Stroke(width = 5f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                for (layer in 0..2) {
-                    for (i in 1 until line.size - 1) {
-                        val a = line[i - 1]; val b = line[i + 1]
-                        val tx = b.x - a.x; val ty = b.y - a.y
-                        val len = sqrt(tx * tx + ty * ty).coerceAtLeast(0.001f)
-                        val nx = -ty / len; val ny = tx / len
-                        val c = line[i]
-                        for (side in intArrayOf(-1, 1)) {
-                            val j = jitter(i * 3 + layer, side + 40 + layer * 7)
-                            val rot = (j - 0.5f) * 1.7f
-                            val dx = (nx * cos(rot) - ny * sin(rot)) * side
-                            val dy = (nx * sin(rot) + ny * cos(rot)) * side
-                            val l = when (layer) { 0 -> 6.5f + 4f * j; 1 -> 5f + 4f * j; else -> 3.5f + 3.5f * j } * u
-                            var col = when (layer) { 0 -> Color(0xFF14663A); 1 -> Color(0xFF27A055); else -> Color(0xFF72DE9C) }
-                            val r = jitter(i, side + 77 + layer)
-                            if (layer == 2 && r > 0.93f) col = Color(0xFFFFD35A) else if (layer == 2 && r > 0.86f) col = Color(0xFFF1F8F4)
-                            drawLine(col, Offset(c.x, c.y), Offset(c.x + dx * l, c.y + dy * l),
-                                strokeWidth = (if (layer == 0) 1.6f else 1.3f) * u, cap = StrokeCap.Round)
-                        }
-                    }
-                }
-            }
-        }
-        Canvas(Modifier.matchParentSize()) {
-            val u = 1.dp.toPx()
-            val (main, tail) = tinselLines(size.width, u)
-            val all = main + tail
-            for (k in 0 until 14) {
-                val q = all[(k * 37 + 13) % all.size]
-                val tw = sin(2.0 * PI * ((1 + k % 3) * t + k * 0.23)).toFloat().coerceAtLeast(0f)
-                val r = (2.5f + 3.5f * tw) * u
-                val col = (if (k % 3 == 0) Color(0xFFFFE9A0) else Color.White).copy(alpha = 0.25f + 0.7f * tw)
-                val ox = (jitter(k, 3) - 0.5f) * 10f * u
-                val oy = (jitter(k, 4) - 0.5f) * 8f * u
-                drawLine(col, Offset(q.x + ox - r, q.y + oy), Offset(q.x + ox + r, q.y + oy), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
-                drawLine(col, Offset(q.x + ox, q.y + oy - r), Offset(q.x + ox, q.y + oy + r), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
-                drawCircle(col, radius = 1.1f * u, center = Offset(q.x + ox, q.y + oy))
-            }
         }
     }
 }
