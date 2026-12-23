@@ -234,7 +234,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 }
             }
         }
-        if (holiday) Tinsel(Modifier.fillMaxWidth().height(50.dp))
+        if (holiday) Tinsel(Modifier.fillMaxWidth().height(66.dp))
         }
 
         val error = remember(version) { store.error }
