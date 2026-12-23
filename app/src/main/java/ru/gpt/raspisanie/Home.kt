@@ -124,6 +124,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var refreshing by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
+    var dateW by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<android.widget.Toast?>(null) }
 
     fun go(date: LocalDate, smooth: Boolean = true) {
@@ -221,7 +222,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picker = true }) {
                 Text(selected.text("d MMMM") + " ▾",
                     style = if (classic) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold)
+                    fontWeight = FontWeight.Bold, onTextLayout = { dateW = it.size.width })
                 val name = selected.text("EEEE").replaceFirstChar { it.uppercase() }
                 val summary = if (!classic && day?.published == true) " · ${day.count} ${pairsWord(day.count)}" else ""
                 Text(name + summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -234,6 +235,7 @@ fun HomeScreen(requested: LocalDate?, onRequestedShown: () -> Unit, onGroup: () 
                 }
             }
         }
+        if (holiday && dateW > 0) Tinsel(Modifier.padding(start = 4.dp, top = 12.dp).width(with(LocalDensity.current) { dateW.toDp() }).height(52.dp))
         }
 
         val error = remember(version) { store.error }
