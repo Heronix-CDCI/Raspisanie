@@ -134,52 +134,6 @@ private fun jitter(k: Int, salt: Int): Float {
     return (v - floor(v)).toFloat()
 }
 
-/** Еловая лапа: ветка, хвоя в два слоя, шишки-ягоды и шарик. Тянется от основания к кончику, на кончике висит гирлянда. */
-private fun DrawScope.fir(bx: Float, by: Float, tx: Float, ty: Float, seed: Int) {
-    val u = 1.dp.toPx()
-    val theta = atan2(ty - by, tx - bx)
-    val steps = 30
-    drawLine(Color(0xFF5B3A29), Offset(bx, by), Offset(tx, ty), strokeWidth = 2.2f * u, cap = StrokeCap.Round)
-    for (layer in 0..1) {
-        for (k in 0..steps) {
-            val f = k / steps.toFloat()
-            val px = bx + (tx - bx) * f
-            val py = by + (ty - by) * f
-            for (side in intArrayOf(-1, 1)) {
-                val j = jitter(k * 2 + layer, seed + side)
-                val len = ((13f * (1f - f) + 5f) * (if (layer == 0) 1f else 0.68f) * (0.85f + 0.3f * j)) * u
-                val ang = theta + side * ((if (layer == 0) 0.95f else 0.7f) - 0.3f * f + 0.15f * (j - 0.5f))
-                val color = if (layer == 0) Color(0xFF1B5E3B) else Color(0xFF3C9B62)
-                drawLine(color, Offset(px, py), Offset(px + cos(ang).toFloat() * len, py + sin(ang).toFloat() * len),
-                    strokeWidth = 1.7f * u, cap = StrokeCap.Round)
-            }
-        }
-    }
-    // кончик: несколько иголок вперёд
-    for (side in -2..2) {
-        val ang = theta + side * 0.18f
-        drawLine(Color(0xFF2E7D4F), Offset(tx, ty), Offset(tx + cos(ang).toFloat() * 7 * u, ty + sin(ang).toFloat() * 7 * u),
-            strokeWidth = 1.6f * u, cap = StrokeCap.Round)
-    }
-    // снег на ветке
-    for (k in 3..steps step 4) {
-        val f = k / steps.toFloat()
-        val px = bx + (tx - bx) * f
-        val py = by + (ty - by) * f
-        drawCircle(Color.White.copy(alpha = 0.85f), radius = (1.3f + jitter(k, seed) * 0.8f) * u, center = Offset(px, py - (5f * (1f - f) + 2f) * u))
-    }
-    // ягоды и шарик
-    val spots = listOf(0.34f to Color(0xFFE53935), 0.5f to Color(0xFFFFC107), 0.66f to Color(0xFFE53935))
-    for ((i, sp) in spots.withIndex()) {
-        val f = sp.first
-        val px = bx + (tx - bx) * f
-        val py = by + (ty - by) * f + (if (i == 1) 6f else 3f) * u
-        val r = (if (i == 1) 3.4f else 2.5f) * u
-        drawCircle(sp.second, radius = r, center = Offset(px, py))
-        drawCircle(Color.White.copy(alpha = 0.7f), radius = r * 0.28f, center = Offset(px - r * 0.35f, py - r * 0.35f))
-    }
-}
-
 /** Лампочка в форме груши: патрон, стеклянная колба, блик. Рисуется от точки подвеса, поворачивается. */
 private fun DrawScope.bulb(ax: Float, ay: Float, tilt: Float, c: Color, glow: Float) {
     val u = 1.3.dp.toPx()
